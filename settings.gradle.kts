@@ -15,9 +15,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OpenTune"
-include(":app")
+rootProject.name = "AracMuzik"
+// Only what the head-unit app needs: the shared core and the new lean app.
 include(":core")
-include(":wear")
-include(":tv")
-include(":desktop")
+include(":headunit")
