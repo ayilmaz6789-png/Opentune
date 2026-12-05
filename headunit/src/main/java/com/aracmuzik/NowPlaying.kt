@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -39,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -56,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
+import coil3.compose.AsyncImage
 import com.opentune.data.local.LocalMusic
 import com.opentune.data.lyrics.Lyrics
 import com.opentune.data.lyrics.lyricsOffset
@@ -63,6 +66,9 @@ import com.opentune.data.model.Song
 import com.opentune.data.model.artworkAt
 import com.opentune.data.radio.Radio
 import kotlin.math.abs
+
+private val OnArt = Color(0xFFD1D1D6)
+private val Scrim = Color(0xD9000000)
 
 fun Song.isRadio() = Radio.isRadio(videoId)
 
@@ -74,126 +80,227 @@ private fun Song.sourceName() = when {
 
 /** A seek bar: tap anywhere on it to jump there. */
 @Composable
-fun ProgressBar(position: Long, duration: Long, onSeek: (Long) -> Unit) {
+fun ProgressBar(position: Long, duration: Long, dark: Boolean, onSeek: (Long) -> Unit) {
     var width by remember { mutableIntStateOf(1) }
     val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Box(
-        Modifier.fillMaxWidth().height(30.dp)
+        Modifier.fillMaxWidth().height(34.dp)
             .onSizeChanged { width = it.width.coerceAtLeast(1) }
             .pointerInput(duration) { detectTapGestures { o -> if (duration > 0) onSeek((o.x / width * duration).toLong()) } },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(C.El))
-        Box(Modifier.fillMaxWidth(fraction).height(5.dp).clip(CircleShape).background(Color.White))
+        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(if (dark) Color(0x55FFFFFF) else C.El))
+        Box(Modifier.fillMaxWidth(fraction).height(6.dp).clip(CircleShape).background(if (dark) Color.White else C.Text))
     }
 }
 
-/** The transport buttons. Radio swaps shuffle for a favourite heart and drops repeat. */
+/**
+ * The transport row shared by the player and the FM radio: [left] and [right] are the
+ * side buttons, the middle three are previous, play/pause and next. [onArt] draws it
+ * in white, for use on top of a cover.
+ */
 @Composable
-fun Controls(vm: AracPlayer, song: Song?) {
+fun Transport(
+    left: @Composable () -> Unit,
+    onPrev: () -> Unit,
+    playing: Boolean,
+    onPlay: () -> Unit,
+    onNext: () -> Unit,
+    right: @Composable () -> Unit,
+    onArt: Boolean,
+) {
+    val fg = if (onArt) Color.White else C.Text
+    val inv = if (onArt) Color.Black else C.Bg
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        left()
+        IconTap(Icons.Rounded.SkipPrevious, fg, 40.dp) { onPrev() }
+        Box(Modifier.size(72.dp).clip(CircleShape).background(fg).clickable { onPlay() }, contentAlignment = Alignment.Center) {
+            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = inv, modifier = Modifier.size(40.dp))
+        }
+        IconTap(Icons.Rounded.SkipNext, fg, 40.dp) { onNext() }
+        right()
+    }
+}
+
+/** The media player's transport. Radio swaps shuffle for a favourite heart and drops repeat. */
+@Composable
+fun Controls(vm: AracPlayer, song: Song?, onArt: Boolean) {
     val playing by vm.isPlaying.collectAsStateWithLifecycle()
     val shuffle by vm.shuffle.collectAsStateWithLifecycle()
     val repeat by vm.repeat.collectAsStateWithLifecycle()
     val favs by Radio.favourites.collectAsStateWithLifecycle()
     val live = song?.isRadio() == true
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        if (live) {
-            val station = song?.let { Radio.station(it.videoId) }
-            val fav = station != null && favs.any { it.uuid == station.uuid }
-            IconTap(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) C.Acc else C.Mut) {
-                if (station != null) Radio.setFavourite(station, !fav)
+    val mut = if (onArt) OnArt else C.Mut
+    Transport(
+        left = {
+            if (live) {
+                val station = song?.let { Radio.station(it.videoId) }
+                val fav = station != null && favs.any { it.uuid == station.uuid }
+                IconTap(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) C.Acc else mut) {
+                    if (station != null) Radio.setFavourite(station, !fav)
+                }
+            } else {
+                IconTap(Icons.Rounded.Shuffle, if (shuffle) C.Acc else mut) { vm.toggleShuffle() }
             }
-        } else {
-            IconTap(Icons.Rounded.Shuffle, if (shuffle) C.Acc else C.Mut) { vm.toggleShuffle() }
-        }
-        IconTap(Icons.Rounded.SkipPrevious, Color.White, 36.dp) { vm.skipPrevious() }
-        Box(
-            Modifier.size(66.dp).clip(CircleShape).background(Color.White).clickable { vm.togglePlayPause() },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(36.dp))
-        }
-        IconTap(Icons.Rounded.SkipNext, Color.White, 36.dp) { vm.skipNext() }
-        if (live) {
-            Spacer(Modifier.size(48.dp))
-        } else {
-            IconTap(
-                if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                if (repeat == Player.REPEAT_MODE_OFF) C.Mut else C.Acc,
-            ) { vm.cycleRepeat() }
-        }
-    }
+        },
+        onPrev = { vm.skipPrevious() },
+        playing = playing,
+        onPlay = { vm.togglePlayPause() },
+        onNext = { vm.skipNext() },
+        right = {
+            if (live) {
+                Spacer(Modifier.size(52.dp))
+            } else {
+                IconTap(
+                    if (repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                    if (repeat == Player.REPEAT_MODE_OFF) mut else C.Acc,
+                ) { vm.cycleRepeat() }
+            }
+        },
+        onArt = onArt,
+    )
 }
 
 @Composable
-private fun LivePill() {
+private fun LivePill(text: String, color: Color) {
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.clip(RoundedCornerShape(12.dp)).background(C.Live).padding(horizontal = 14.dp, vertical = 4.dp)) {
-            Text("● CANLI", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Box(Modifier.clip(RoundedCornerShape(14.dp)).background(color).padding(horizontal = 16.dp, vertical = 5.dp)) {
+            Text(text, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
 
 @Composable
-private fun ProgressBlock(vm: AracPlayer, song: Song?) {
+private fun ProgressBlock(vm: AracPlayer, song: Song?, onArt: Boolean) {
     val position by vm.position.collectAsStateWithLifecycle()
     val duration by vm.durationMs.collectAsStateWithLifecycle()
     if (song?.isRadio() == true) {
-        LivePill()
+        LivePill("● CANLI", C.Live)
     } else {
-        ProgressBar(position, duration) { vm.seekTo(it) }
+        ProgressBar(position, duration, onArt) { vm.seekTo(it) }
         Row(Modifier.fillMaxWidth()) {
-            Text(formatMs(position), color = C.Mut, fontSize = 11.sp, modifier = Modifier.weight(1f))
-            Text(formatMs(duration), color = C.Mut, fontSize = 11.sp)
+            Text(formatMs(position), color = if (onArt) OnArt else C.Mut, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(formatMs(duration), color = if (onArt) OnArt else C.Mut, fontSize = 12.sp)
         }
     }
 }
 
-/** The right-hand card: what is playing, with its controls. */
+/** The cover, drawn as large as the space allows (it fills the whole card). */
+@Composable
+private fun BigArt(song: Song?, modifier: Modifier) {
+    val seed = song?.title?.hashCode() ?: 0
+    Box(modifier.background(C.Tints[Math.floorMod(seed, C.Tints.size)]), contentAlignment = Alignment.Center) {
+        when {
+            song == null -> Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(110.dp))
+            song.isRadio() -> Cover(song.artworkAt(300), 140.dp, 28.dp, Icons.Rounded.Radio, seed)
+            else -> {
+                Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(110.dp))
+                AsyncImage(model = song.artworkAt(720), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpandChip(modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.padding(10.dp).size(52.dp).clip(CircleShape).background(Color(0x99000000)).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(Icons.Rounded.Fullscreen, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
+}
+
+/** The right-hand card: a big cover with the title and controls laid over its lower part. */
 @Composable
 fun NowPlayingCard(vm: AracPlayer, modifier: Modifier, onExpand: () -> Unit) {
+    val fmOn by Fm.active.collectAsStateWithLifecycle()
+    if (fmOn) {
+        FmCard(modifier, onExpand)
+        return
+    }
     val song by vm.currentSong.collectAsStateWithLifecycle()
     val s = song
-    Column(
-        modifier.clip(RoundedCornerShape(22.dp)).background(C.Card).padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("ŞİMDİ ÇALIYOR", color = C.Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
-            IconTap(Icons.Rounded.Fullscreen, C.Acc, 28.dp) { onExpand() }
-        }
-        Column(
-            Modifier.fillMaxWidth().clickable { onExpand() },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Cover(
-                s?.artworkAt(480), 104.dp, 22.dp,
-                if (s?.isRadio() == true) Icons.Rounded.Radio else Icons.Rounded.MusicNote,
-                s?.title?.hashCode() ?: 0,
-            )
-            Text(s?.title ?: "Çalan parça yok", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+    Box(modifier.clip(RoundedCornerShape(22.dp)).background(C.Card)) {
+        BigArt(s, Modifier.fillMaxSize().clickable { onExpand() })
+        ExpandChip(Modifier.align(Alignment.TopEnd), onExpand)
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(s?.title ?: "Çalan parça yok", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 when {
                     s == null -> "Soldan bir kaynak seç"
                     s.isRadio() -> "Canlı radyo"
                     else -> s.artist
                 },
-                color = C.Mut, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = OnArt, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
+            ProgressBlock(vm, s, true)
+            Controls(vm, s, true)
         }
-        Column {
-            ProgressBlock(vm, s)
-            Controls(vm, s)
+    }
+}
+
+// ---------------------------------------------------------------- FM
+
+@Composable
+private fun FmTransport(onArt: Boolean) {
+    val audio by Fm.audioOn.collectAsStateWithLifecycle()
+    val freq by Fm.freq.collectAsStateWithLifecycle()
+    val favs by Fm.favourites.collectAsStateWithLifecycle()
+    val fav = freq in favs
+    val mut = if (onArt) OnArt else C.Mut
+    Transport(
+        left = { IconTap(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) C.Acc else mut) { Fm.toggleFavourite(freq) } },
+        onPrev = { Fm.seek(false) },
+        playing = audio,
+        onPlay = { Fm.toggle() },
+        onNext = { Fm.seek(true) },
+        right = { Spacer(Modifier.size(52.dp)) },
+        onArt = onArt,
+    )
+}
+
+/** The big frequency read-out with fine-tune arrows either side. */
+@Composable
+private fun FmDial(size: Int) {
+    val freq by Fm.freq.collectAsStateWithLifecycle()
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("FM", color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTap(Icons.Rounded.ChevronLeft, Color.White, 36.dp) { Fm.nudge(-1) }
+            Text(Fm.format(freq), color = Color.White, fontSize = size.sp, fontWeight = FontWeight.Bold)
+            IconTap(Icons.Rounded.ChevronRight, Color.White, 36.dp) { Fm.nudge(1) }
+        }
+        Text("MHz", color = Color.White.copy(alpha = 0.8f), fontSize = 16.sp)
+    }
+}
+
+@Composable
+private fun fmTitle(): String {
+    val name by Fm.name.collectAsStateWithLifecycle()
+    val ps by Fm.ps.collectAsStateWithLifecycle()
+    return name.ifBlank { ps }.ifBlank { "FM radyo" }
+}
+
+@Composable
+private fun FmCard(modifier: Modifier, onExpand: () -> Unit) {
+    val rt by Fm.rt.collectAsStateWithLifecycle()
+    val scanning by Fm.scanning.collectAsStateWithLifecycle()
+    Box(modifier.clip(RoundedCornerShape(22.dp)).background(C.Orange)) {
+        Box(Modifier.fillMaxSize().padding(bottom = 130.dp), contentAlignment = Alignment.Center) { FmDial(64) }
+        ExpandChip(Modifier.align(Alignment.TopEnd), onExpand)
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(fmTitle(), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (scanning) "Kanallar taranıyor…" else rt.ifBlank { "Canlı radyo" }, color = OnArt, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            LivePill("FM", C.Orange)
+            FmTransport(true)
         }
     }
 }
 
 @Composable
 private fun KeyValue(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
-        Text(label, color = C.Mut, fontSize = 13.sp, modifier = Modifier.weight(1f))
-        Text(value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.4f), textAlign = TextAlign.End)
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Text(label, color = C.Mut, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(value, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1.4f), textAlign = TextAlign.End)
     }
 }
 
@@ -221,6 +328,24 @@ private fun InfoView(vm: AracPlayer, song: Song?) {
 }
 
 @Composable
+private fun FmInfoView() {
+    val freq by Fm.freq.collectAsStateWithLifecycle()
+    val name by Fm.name.collectAsStateWithLifecycle()
+    val ps by Fm.ps.collectAsStateWithLifecycle()
+    val rt by Fm.rt.collectAsStateWithLifecycle()
+    val pty by Fm.pty.collectAsStateWithLifecycle()
+    val stereo by Fm.stereo.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth()) {
+        KeyValue("Frekans", Fm.format(freq) + " MHz")
+        KeyValue("İstasyon", name.ifBlank { "—" })
+        KeyValue("RDS adı (PS)", ps.ifBlank { "—" })
+        KeyValue("Radyo metni (RT)", rt.ifBlank { "—" })
+        KeyValue("Program türü", if (pty in 1 until Fm.ptyNames.size) Fm.ptyNames[pty] else "—")
+        KeyValue("Ses", if (stereo) "Stereo" else "Mono / bilinmiyor")
+    }
+}
+
+@Composable
 private fun SyncedLyrics(lyrics: Lyrics.Synced, position: Long, onSeek: (Long) -> Unit) {
     val lines = lyrics.lines
     val state = rememberLazyListState()
@@ -233,13 +358,13 @@ private fun SyncedLyrics(lyrics: Lyrics.Synced, position: Long, onSeek: (Long) -
             val d = abs(i - active)
             Text(
                 line.text.ifBlank { "♪" },
-                color = Color.White.copy(alpha = if (d == 0) 1f else if (d == 1) 0.6f else 0.35f),
-                fontSize = if (d == 0) 21.sp else 17.sp,
-                fontWeight = if (d == 0) FontWeight.SemiBold else FontWeight.Medium,
-                modifier = Modifier.fillMaxWidth().clickable { onSeek(line.startMs) }.padding(vertical = 6.dp),
+                color = C.Text.copy(alpha = if (d == 0) 1f else if (d == 1) 0.6f else 0.35f),
+                fontSize = if (d == 0) 24.sp else 19.sp,
+                fontWeight = if (d == 0) FontWeight.Bold else FontWeight.Medium,
+                modifier = Modifier.fillMaxWidth().clickable { onSeek(line.startMs) }.padding(vertical = 7.dp),
             )
         }
-        item { Spacer(Modifier.height(120.dp)) }
+        item { Spacer(Modifier.height(140.dp)) }
     }
 }
 
@@ -249,9 +374,9 @@ private fun LyricsView(vm: AracPlayer) {
     val lyrics by vm.lyrics.collectAsStateWithLifecycle()
     val position by vm.position.collectAsStateWithLifecycle()
     when (val l = lyrics) {
-        null -> Text("Sözler aranıyor veya bu şarkı için bulunamadı", color = C.Mut, fontSize = 14.sp)
+        null -> Text("Sözler aranıyor veya bu şarkı için bulunamadı", color = C.Mut, fontSize = 15.sp)
         is Lyrics.Plain -> LazyColumn(Modifier.fillMaxSize()) {
-            item { Text(l.text, color = Color.White, fontSize = 16.sp, lineHeight = 24.sp) }
+            item { Text(l.text, color = C.Text, fontSize = 18.sp, lineHeight = 26.sp) }
         }
         is Lyrics.Synced -> SyncedLyrics(l, position + lyricsOffset(null, l)) { vm.seekTo(it - lyricsOffset(null, l)) }
     }
@@ -260,6 +385,7 @@ private fun LyricsView(vm: AracPlayer) {
 /** Full screen: the cover on the left, the song's details or its lyrics on the right. */
 @Composable
 fun FullPlayer(vm: AracPlayer, onClose: () -> Unit) {
+    val fmOn by Fm.active.collectAsStateWithLifecycle()
     val song by vm.currentSong.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val s = song
@@ -267,36 +393,50 @@ fun FullPlayer(vm: AracPlayer, onClose: () -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Pill("‹  Geri", C.Card, C.Acc) { onClose() }
-            Text("ŞİMDİ ÇALIYOR · ${s?.sourceName()?.uppercase() ?: ""}", color = C.Mut, fontSize = 11.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-            Spacer(Modifier.size(60.dp))
+            Text(
+                "ŞİMDİ ÇALIYOR · " + if (fmOn) "FM RADYO" else (s?.sourceName()?.uppercase() ?: ""),
+                color = C.Mut, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.size(80.dp))
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             BoxWithConstraints(
                 Modifier.weight(0.85f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.Card),
                 contentAlignment = Alignment.Center,
             ) {
-                val side = minOf(maxWidth, maxHeight) - 28.dp
-                Cover(
-                    s?.artworkAt(600), side, 28.dp,
-                    if (live) Icons.Rounded.Radio else Icons.Rounded.MusicNote,
-                    s?.title?.hashCode() ?: 0,
-                )
+                val side = minOf(maxWidth, maxHeight) - 20.dp
+                if (fmOn) {
+                    Box(Modifier.size(side).clip(RoundedCornerShape(28.dp)).background(C.Orange), contentAlignment = Alignment.Center) { FmDial(60) }
+                } else {
+                    BigArt(s, Modifier.size(side).clip(RoundedCornerShape(28.dp)))
+                }
             }
             Column(
                 Modifier.weight(1.15f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.Card).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(s?.title ?: "Çalan parça yok", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (live) "Canlı radyo" else (s?.artist ?: ""), color = C.Mut, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (!live) Segmented(listOf("Bilgi", "Sözler"), tab, { tab = it })
-                Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (tab == 1 && !live) LyricsView(vm) else InfoView(vm, s)
+                if (fmOn) {
+                    Text(fmTitle(), color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("FM radyo", color = C.Mut, fontSize = 15.sp)
+                    Box(Modifier.weight(1f).fillMaxWidth()) { FmInfoView() }
+                } else {
+                    Text(s?.title ?: "Çalan parça yok", color = C.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (live) "Canlı radyo" else (s?.artist ?: ""), color = C.Mut, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!live) Segmented(listOf("Bilgi", "Sözler"), tab, { tab = it })
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        if (tab == 1 && !live) LyricsView(vm) else InfoView(vm, s)
+                    }
                 }
             }
         }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(C.Card).padding(horizontal = 16.dp, vertical = 6.dp)) {
-            ProgressBlock(vm, s)
-            Controls(vm, s)
+            if (fmOn) {
+                LivePill("FM", C.Orange)
+                FmTransport(false)
+            } else {
+                ProgressBlock(vm, s, false)
+                Controls(vm, s, false)
+            }
         }
     }
 }

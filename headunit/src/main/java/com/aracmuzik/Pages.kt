@@ -14,6 +14,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,6 +74,8 @@ import com.opentune.data.model.artworkAt
 import com.opentune.data.radio.Radio
 import com.opentune.data.settings.AppSettings
 import com.opentune.data.settings.AudioQuality
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.font.FontFamily
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -86,26 +92,27 @@ private fun RowScope.Tile(title: String, sub: String, icon: ImageVector, color: 
         Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(36.dp))
+        Icon(icon, null, tint = Color.White, modifier = Modifier.size(44.dp))
         Column {
-            Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Text(sub, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
         }
     }
 }
 
 @Composable
-fun HomePage(onNav: (Page) -> Unit) {
+fun HomePage(onNav: (Page, Int?) -> Unit) {
     val favs by Radio.favourites.collectAsStateWithLifecycle()
+    val fmStations by Fm.stations.collectAsStateWithLifecycle()
     val signedIn by AccountStore.signedIn.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("İnternet radyo", "${favs.size} favori", Icons.Rounded.Radio, C.Blue) { onNav(Page.Radio) }
-            Tile("Müzik", "USB ve dahili bellek", Icons.Rounded.MusicNote, C.Tints[0]) { onNav(Page.Music) }
+            Tile("İnternet radyo", "${favs.size} favori", Icons.Rounded.Radio, C.Blue) { onNav(Page.Radio, 0) }
+            Tile("FM radyo", if (fmStations.isEmpty()) "Cihazın radyosu" else "${fmStations.size} kanal", Icons.Rounded.Radio, C.Orange) { onNav(Page.Radio, 1) }
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("YT Music", if (signedIn) "Hesap bağlı" else "Giriş yapılmadı", Icons.Rounded.LibraryMusic, C.Acc) { onNav(Page.Yt) }
-            Tile("Ayarlar", "Hesap ve indirme", Icons.Rounded.Settings, C.Seg) { onNav(Page.Settings) }
+            Tile("Müzik", "USB ve dahili bellek", Icons.Rounded.MusicNote, C.Tints[0]) { onNav(Page.Music, null) }
+            Tile("YT Music", if (signedIn) "Hesap bağlı" else "Giriş yapılmadı", Icons.Rounded.LibraryMusic, C.Acc) { onNav(Page.Yt, null) }
         }
     }
 }
@@ -113,8 +120,17 @@ fun HomePage(onNav: (Page) -> Unit) {
 // ---------------------------------------------------------------- Radio
 
 @Composable
-fun RadioPage(vm: AracPlayer) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+fun RadioPage(vm: AracPlayer, mode: Int, onMode: (Int) -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Segmented(listOf("İnternet radyo", "FM radyo"), mode, onMode)
+        if (mode == 0) InternetPane(vm) else FmPane()
+    }
+}
+
+@Composable
+private fun InternetPane(vm: AracPlayer) {
+    // Top 100 is the default view; favourites are one tap away.
+    var tab by rememberSaveable { mutableIntStateOf(1) }
     val favs by Radio.favourites.collectAsStateWithLifecycle()
     var top by remember { mutableStateOf<List<Radio.Station>?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -129,12 +145,12 @@ fun RadioPage(vm: AracPlayer) {
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChipRow(listOf("Favoriler", "Top 100"), tab, { tab = it })
+        ChipRow(listOf("Top 100", "Favoriler"), if (tab == 1) 0 else 1, { tab = if (it == 0) 1 else 0 })
         val list = if (tab == 0) favs else top
         when {
             list == null && failed -> Column {
                 Hint("Radyo listesi alınamadı. İnternet bağlantısını kontrol et.")
-                Pill("Tekrar dene", C.Acc) { attempt++ }
+                Pill("Tekrar dene", C.Acc, Color.White) { attempt++ }
             }
             list == null -> Hint("Yükleniyor…")
             list.isEmpty() -> Hint("Henüz favori yok. Top 100 listesinden kalple ekleyebilirsin.")
@@ -142,11 +158,12 @@ fun RadioPage(vm: AracPlayer) {
                 itemsIndexed(list, key = { i, st -> "$i:${st.uuid}" }) { i, st ->
                     val fav = favs.any { it.uuid == st.uuid }
                     ListRow(
-                        cover = { Cover(st.favicon, 44.dp, 10.dp, Icons.Rounded.Radio, i) },
+                        cover = { Cover(st.favicon, 50.dp, 12.dp, Icons.Rounded.Radio, i) },
                         title = (if (tab == 1) "${i + 1}. " else "") + st.name,
                         sub = st.details.ifBlank { "Türkiye" },
-                        selected = current?.videoId == st.id,
+                        selected = current?.videoId == st.id && !Fm.active.value,
                         onClick = {
+                            Fm.release()
                             Radio.played(st)
                             vm.playAll(listOf(st.toSong()), 0, false, "Radyo")
                         },
@@ -156,6 +173,67 @@ fun RadioPage(vm: AracPlayer) {
                             }
                         },
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FmBadge(freq: Int, index: Int) {
+    Box(
+        Modifier.size(50.dp).clip(RoundedCornerShape(12.dp)).background(C.Orange),
+        contentAlignment = Alignment.Center,
+    ) { Text(Fm.format(freq), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun FmPane() {
+    val ctx = LocalContext.current
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val ok by Fm.available.collectAsStateWithLifecycle()
+    val note by Fm.note.collectAsStateWithLifecycle()
+    val stations by Fm.stations.collectAsStateWithLifecycle()
+    val favs by Fm.favourites.collectAsStateWithLifecycle()
+    val freq by Fm.freq.collectAsStateWithLifecycle()
+    val active by Fm.active.collectAsStateWithLifecycle()
+    val scanning by Fm.scanning.collectAsStateWithLifecycle()
+    val rds by Fm.ps.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) { if (ok == null) Fm.init(ctx) }
+
+    when (ok) {
+        null -> Hint("FM alıcı hazırlanıyor…")
+        false -> Column {
+            Hint("Bu cihazda FM alıcıya erişilemedi.")
+            if (note.isNotBlank()) Hint(note)
+            Pill("Tekrar dene", C.Acc, Color.White) { Fm.retry(ctx) }
+        }
+        true -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChipRow(listOf("Kanallar (${stations.size})", "Favoriler"), tab, { tab = it }) {
+                Pill(if (scanning) "Taranıyor…" else "Tara", C.Orange, Color.Black) { Fm.scan() }
+            }
+            val list = if (tab == 0) stations else stations.filter { it.freq in favs }
+            if (list.isEmpty()) {
+                Hint(if (tab == 0) "Henüz kanal yok. Tara düğmesine basınca radyo kanalları bulunur ve kaydedilir." else "Henüz favori yok. Kanallardaki kalple ekleyebilirsin.")
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    itemsIndexed(list, key = { i, st -> "$i:${st.freq}" }) { i, st ->
+                        val fav = st.freq in favs
+                        val on = active && st.freq == freq
+                        ListRow(
+                            cover = { FmBadge(st.freq, i) },
+                            title = st.name.ifBlank { if (on && rds.isNotBlank()) rds else "FM ${Fm.format(st.freq)}" },
+                            sub = "FM · ${Fm.format(st.freq)} MHz",
+                            selected = on,
+                            onClick = { Fm.tuneAndPlay(st.freq) },
+                            trailing = {
+                                IconTap(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) C.Acc else C.Mut) {
+                                    Fm.toggleFavourite(st.freq)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -199,16 +277,17 @@ fun MusicPage(vm: AracPlayer) {
         val songs = remember(shown) { shown.map { it.song } }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ChipRow(listOf("Parçalar", "Albümler"), tab, { tab = it }) {
-                Pill(sel, C.El, C.Blue) { src = (src + 1) % labels.size }
                 IconTap(Icons.Rounded.Refresh, C.Mut) { reload++ }
             }
+            // The source: everything, the device's own storage, or a USB stick / card.
+            ChipRow(labels, labels.indexOf(sel).coerceAtLeast(0), { src = it })
             when {
                 items == null -> Hint("Müzikler taranıyor…")
                 shown.isEmpty() -> Hint("Müzik bulunamadı. USB belleği taktıysan sağ üstteki yenile düğmesine bas.")
                 tab == 0 -> LazyColumn(Modifier.fillMaxSize()) {
                     itemsIndexed(shown, key = { i, it -> "$i:${it.song.videoId}" }) { i, it ->
                         ListRow(
-                            cover = { Cover(it.song.thumbnailUrl, 44.dp, 10.dp, Icons.Rounded.MusicNote, i) },
+                            cover = { Cover(it.song.thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.MusicNote, i) },
                             title = it.song.title,
                             sub = it.song.artist + (it.song.durationText?.let { d -> " · $d" } ?: ""),
                             selected = current?.videoId == it.song.videoId,
@@ -222,7 +301,7 @@ fun MusicPage(vm: AracPlayer) {
                         itemsIndexed(albums, key = { i, a -> "$i:${a.first}" }) { i, a ->
                             val list = a.second.map { it.song }
                             ListRow(
-                                cover = { Cover(list.first().thumbnailUrl, 44.dp, 10.dp, Icons.Rounded.Album, i) },
+                                cover = { Cover(list.first().thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.Album, i) },
                                 title = a.first,
                                 sub = "${list.first().artist} · ${list.size} parça",
                                 selected = false,
@@ -261,13 +340,48 @@ fun DownloadButton(song: Song) {
     }
 }
 
+/** A playlist's offline state: a download button, its progress, or a tick when every song is saved. */
+@Composable
+private fun PlaylistDl(item: ShelfItem) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val map by PlaylistDownloads.map.collectAsStateWithLifecycle()
+    val all by Downloads.entries.collectAsStateWithLifecycle()
+    var busy by remember { mutableStateOf(false) }
+    val id = item.browseId
+    if (id != null) {
+        val ids = map[id]
+        when {
+            ids != null && ids.isNotEmpty() -> {
+                val done = ids.count { all[it]?.state == DownloadState.DONE }
+                if (done == ids.size) {
+                    Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.CheckCircle, null, tint = C.Grn, modifier = Modifier.size(26.dp))
+                        Text("Çevrimdışı", color = C.Grn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                } else {
+                    Text("$done/${ids.size}", color = C.Mut, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                }
+            }
+            busy -> Text("…", color = C.Mut, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 14.dp))
+            else -> IconTap(Icons.Rounded.Download, C.Mut) {
+                busy = true
+                scope.launch {
+                    PlaylistDownloads.download(ctx, id)
+                    busy = false
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SongList(vm: AracPlayer, songs: List<Song>, source: String) {
     val current by vm.currentSong.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize()) {
         itemsIndexed(songs, key = { i, s -> "$i:${s.videoId}" }) { i, s ->
             ListRow(
-                cover = { Cover(s.artworkAt(ROW_ART_PX), 44.dp, 10.dp, Icons.Rounded.MusicNote, i) },
+                cover = { Cover(s.artworkAt(ROW_ART_PX), 50.dp, 12.dp, Icons.Rounded.MusicNote, i) },
                 title = s.title,
                 sub = s.artist,
                 selected = current?.videoId == s.videoId,
@@ -280,7 +394,7 @@ private fun SongList(vm: AracPlayer, songs: List<Song>, source: String) {
 
 @Composable
 fun YtPage(vm: AracPlayer, onLogin: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(1) }
     var open by remember { mutableStateOf<ShelfItem?>(null) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val o = open
@@ -333,11 +447,12 @@ private fun PlaylistsList(onLogin: () -> Unit, onOpen: (ShelfItem) -> Unit) {
         else -> LazyColumn(Modifier.fillMaxSize()) {
             itemsIndexed(list, key = { i, it -> "$i:${it.browseId ?: it.title}" }) { i, it ->
                 ListRow(
-                    cover = { Cover(it.thumbnailUrl, 44.dp, 10.dp, Icons.Rounded.LibraryMusic, i) },
+                    cover = { Cover(it.thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.LibraryMusic, i) },
                     title = it.title,
                     sub = it.subtitle,
                     selected = false,
                     onClick = { if (it.browseId != null) onOpen(it) },
+                    trailing = { PlaylistDl(it) },
                 )
             }
         }
@@ -359,8 +474,16 @@ private fun CollectionView(vm: AracPlayer, item: ShelfItem, onBack: () -> Unit) 
         Pill("‹  Geri", C.El, C.Acc) { onBack() }
         Text(item.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
         if (songs.isNotEmpty()) {
-            Pill("Çal", C.Acc) { vm.playAll(songs, 0, false, item.title) }
-            Pill("İndir", C.El) { songs.forEach { Downloads.enqueue(ctx, it) } }
+            val saved = item.browseId?.let { PlaylistDownloads.map.collectAsStateWithLifecycle().value[it] }
+            Pill("Çal", C.Acc, Color.White) { vm.playAll(songs, 0, false, item.title) }
+            if (saved == null) {
+                Pill("İndir", C.El) {
+                    songs.forEach { Downloads.enqueue(ctx, it) }
+                    item.browseId?.let { PlaylistDownloads.remember(it, songs.map { s -> s.videoId }) }
+                }
+            } else {
+                Pill("Sil", C.El, C.Live) { item.browseId?.let { PlaylistDownloads.forget(ctx, it) } }
+            }
         }
     }
     when {
@@ -400,7 +523,7 @@ private fun RecommendedList(vm: AracPlayer, onOpen: (ShelfItem) -> Unit) {
                 itemsIndexed(shelf.items.take(8), key = { j, _ -> "i$si:$j" }) { j, entry ->
                     val song = songs.firstOrNull { it.videoId == entry.videoId }
                     ListRow(
-                        cover = { Cover(entry.thumbnailUrl, 44.dp, 10.dp, Icons.Rounded.MusicNote, j) },
+                        cover = { Cover(entry.thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.MusicNote, j) },
                         title = entry.title,
                         sub = entry.subtitle,
                         selected = song != null && current?.videoId == song.videoId,
@@ -420,22 +543,33 @@ private fun RecommendedList(vm: AracPlayer, onOpen: (ShelfItem) -> Unit) {
 
 @Composable
 fun SettingsPage(onLogin: () -> Unit) {
+    val ctx = LocalContext.current
     val signedIn by AccountStore.signedIn.collectAsStateWithLifecycle()
     val account by AccountStore.account.collectAsStateWithLifecycle()
     val lib by AppSettings.library.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("YouTube Music hesabı", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+    val fmOk by Fm.available.collectAsStateWithLifecycle()
+    val fmNote by Fm.note.collectAsStateWithLifecycle()
+    val fmLog by Fm.log.collectAsStateWithLifecycle()
+    var diag by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Görünüm", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Segmented(listOf("Otomatik", "Açık", "Koyu"), Theme.mode, { Theme.set(it) })
+        Text("Otomatik: cihazın gece / gündüz modunu izler.", color = C.Mut, fontSize = 13.sp)
+
+        Spacer(Modifier.height(6.dp))
+        Text("YouTube Music hesabı", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         if (signedIn) {
-            Text(account?.name ?: "Bağlı", color = Color.White, fontSize = 14.sp)
-            account?.email?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Mut, fontSize = 12.sp) }
+            Text(account?.name ?: "Bağlı", color = C.Text, fontSize = 15.sp)
+            account?.email?.takeIf { it.isNotBlank() }?.let { Text(it, color = C.Mut, fontSize = 13.sp) }
             Pill("Çıkış yap", C.El) { AccountStore.signOut() }
         } else {
-            Text("Giriş yapınca listelerin ve beğendiklerin burada görünür.", color = C.Mut, fontSize = 13.sp)
-            Pill("Giriş yap", C.Acc) { onLogin() }
+            Text("Giriş yapınca listelerin ve beğendiklerin burada görünür.", color = C.Mut, fontSize = 14.sp)
+            Pill("Giriş yap", C.Acc, Color.White) { onLogin() }
         }
+
         Spacer(Modifier.height(6.dp))
-        Text("Çevrimdışı indirme", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text("İndirilen şarkılar uygulamanın içinde saklanır.", color = C.Mut, fontSize = 12.sp)
+        Text("Çevrimdışı indirme", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text("İndirilen şarkılar uygulamanın içinde saklanır.", color = C.Mut, fontSize = 13.sp)
         Segmented(
             listOf("Sadece Wi-Fi", "Mobil veri de"),
             if (lib.downloadWifiOnly) 0 else 1,
@@ -446,5 +580,28 @@ fun SettingsPage(onLogin: () -> Unit) {
             if (lib.downloadQuality == AudioQuality.NORMAL) 0 else 1,
             { i -> AppSettings.updateLibrary { it.copy(downloadQuality = if (i == 0) AudioQuality.NORMAL else AudioQuality.HIGH) } },
         )
+
+        Spacer(Modifier.height(6.dp))
+        Text("FM radyo", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        Text(
+            when (fmOk) {
+                true -> "FM alıcıya bağlandı."
+                false -> "FM alıcıya erişilemedi: $fmNote"
+                null -> "FM alıcı henüz denenmedi."
+            },
+            color = C.Mut, fontSize = 13.sp,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("Bağlantıyı dene", C.El) { Fm.retry(ctx) }
+            Pill(if (diag) "Günlüğü gizle" else "Tanılama günlüğü", C.El) { diag = !diag }
+        }
+        if (diag) {
+            SelectionContainer {
+                Text(
+                    if (fmLog.isEmpty()) "(henüz mesaj yok)" else fmLog.takeLast(25).joinToString("\n"),
+                    color = C.Mut, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
     }
 }

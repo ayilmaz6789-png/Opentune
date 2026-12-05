@@ -1,12 +1,16 @@
 package com.aracmuzik
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,32 +19,77 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
-/** The colours: an Apple-style dark scheme with one red accent. */
+/** Theme choice: 0 = automatic (follows the system's day/night mode), 1 = light, 2 = dark. */
+object Theme {
+    var mode by mutableIntStateOf(0)
+    private var prefs: SharedPreferences? = null
+
+    fun init(ctx: Context) {
+        val p = ctx.applicationContext.getSharedPreferences("theme", Context.MODE_PRIVATE)
+        prefs = p
+        mode = p.getInt("mode", 0)
+    }
+
+    fun set(value: Int) {
+        mode = value
+        prefs?.edit()?.putInt("mode", value)?.apply()
+    }
+}
+
+/** The colours: an Apple-style scheme, dark or light, with one red accent. */
 object C {
-    val Bg = Color(0xFF000000)
-    val Card = Color(0xFF1C1C1E)
-    val El = Color(0xFF2C2C2E)
-    val Seg = Color(0xFF636366)
-    val Mut = Color(0xFF8E8E93)
+    /** What the system's night mode says right now (set by the activity). */
+    var system by mutableStateOf(true)
+    val dark: Boolean get() = when (Theme.mode) { 1 -> false; 2 -> true; else -> system }
+
+    val Bg: Color get() = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
+    val Card: Color get() = if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val El: Color get() = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
+    val Seg: Color get() = if (dark) Color(0xFF636366) else Color(0xFFC7C7CC)
+    val Mut: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    val Text: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000)
+
     val Acc = Color(0xFFFA2D48)
     val Grn = Color(0xFF30D158)
     val Live = Color(0xFFFF453A)
     val Blue = Color(0xFF0A84FF)
     val Orange = Color(0xFFFF9F0A)
+    val Gray = Color(0xFF8E8E93)
     val Tints = listOf(Color(0xFF5E5CE6), Color(0xFFFF375F), Color(0xFFFF9F0A), Color(0xFF30B0C7), Color(0xFFBF5AF2))
+}
+
+/**
+ * Lays everything out for a screen [targetDp] tall and scales it to the real one. Head units
+ * report a low density (about 160 dpi), which makes ordinary dp sizes tiny; this keeps the
+ * buttons and text finger-sized whatever the screen.
+ */
+@Composable
+fun FitHeight(targetDp: Float, content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val base = LocalDensity.current
+        val d = Density(density = constraints.maxHeight.toFloat() / targetDp, fontScale = base.fontScale)
+        CompositionLocalProvider(LocalDensity provides d) { content() }
+    }
 }
 
 /** A cover: a coloured tile with an icon, the picture drawn over it once it loads. */
@@ -60,16 +109,16 @@ fun Cover(url: String?, size: Dp, radius: Dp, icon: ImageVector, seed: Int = 0, 
 /** An iOS-style segmented control. */
 @Composable
 fun Segmented(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(11.dp)).background(C.El).padding(2.dp)) {
+    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.El).padding(3.dp)) {
         items.forEachIndexed { i, label ->
             Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(9.dp))
+                Modifier.weight(1f).clip(RoundedCornerShape(10.dp))
                     .background(if (i == selected) C.Seg else Color.Transparent)
                     .clickable { onSelect(i) }
-                    .padding(vertical = 10.dp),
+                    .padding(vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, color = if (i == selected) Color.White else C.Mut, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(label, color = if (i == selected) C.Text else C.Mut, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
     }
@@ -78,15 +127,15 @@ fun Segmented(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
 /** Pill tabs; [trailing] sits at the end of the row. */
 @Composable
 fun ChipRow(items: List<String>, selected: Int, onSelect: (Int) -> Unit, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEachIndexed { i, label ->
             Box(
-                Modifier.clip(RoundedCornerShape(18.dp))
+                Modifier.clip(RoundedCornerShape(20.dp))
                     .background(if (i == selected) C.Acc else C.El)
                     .clickable { onSelect(i) }
-                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
-                Text(label, color = if (i == selected) Color.White else C.Mut, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                Text(label, color = if (i == selected) Color.White else C.Mut, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
         Spacer(Modifier.weight(1f))
@@ -94,13 +143,13 @@ fun ChipRow(items: List<String>, selected: Int, onSelect: (Int) -> Unit, trailin
     }
 }
 
-/** A small pill button, for actions such as Scan or Download all. */
+/** A pill button, for actions such as Scan or Download. */
 @Composable
-fun Pill(text: String, color: Color = C.El, textColor: Color = Color.White, onClick: () -> Unit) {
+fun Pill(text: String, color: Color = C.El, textColor: Color = C.Text, onClick: () -> Unit) {
     Box(
-        Modifier.clip(RoundedCornerShape(18.dp)).background(color).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 9.dp),
+        Modifier.clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center,
-    ) { Text(text, color = textColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
+    ) { Text(text, color = textColor, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 /** A list row: cover, two lines of text, and whatever goes at the end. */
@@ -114,17 +163,17 @@ fun ListRow(
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
             .background(if (selected) C.El else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         cover()
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (selected) C.Acc else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = C.Mut, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = if (selected) C.Acc else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = C.Mut, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing()
     }
@@ -132,8 +181,8 @@ fun ListRow(
 
 /** A round tap target big enough for a finger in a moving car. */
 @Composable
-fun IconTap(icon: ImageVector, tint: Color, size: Dp = 26.dp, onClick: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+fun IconTap(icon: ImageVector, tint: Color, size: Dp = 28.dp, onClick: () -> Unit) {
+    Box(Modifier.size(52.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         Icon(icon, null, tint = tint, modifier = Modifier.size(size))
     }
 }

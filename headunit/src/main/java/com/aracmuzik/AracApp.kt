@@ -37,5 +37,7 @@ class AracApp : Application(), SingletonImageLoader.Factory {
         Core.init(this, phone = false)
         com.opentune.i18n.Tr.use(this, "")
         MusicRepository.init(this)
+        PlaylistDownloads.init(this)
+        Theme.init(this)
     }
 }
