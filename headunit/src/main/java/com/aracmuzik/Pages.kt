@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.PlayCircleFilled
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Album
@@ -55,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -88,14 +92,25 @@ private fun Hint(text: String) {
 
 @Composable
 private fun RowScope.Tile(title: String, sub: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
-    Column(
-        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+    val top = if (C.dark) color.copy(alpha = 1f) else color
+    val middle = androidx.compose.ui.graphics.lerp(color, Color.Black, if (C.dark) 0.48f else 0.18f)
+    val bottom = androidx.compose.ui.graphics.lerp(color, Color(0xFF071226), if (C.dark) 0.76f else 0.32f)
+    BoxWithConstraints(
+        Modifier.weight(1f).fillMaxHeight().neonSurface(top, middle, bottom, color, 19.dp)
+            .clickable(onClick = onClick).padding(10.dp),
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(44.dp))
-        Column {
-            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
+        val compact = maxWidth < 112.dp
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(if (compact) 38.dp else 46.dp))
+            Spacer(Modifier.height(8.dp))
+            Text(title, color = Color.White, fontSize = if (compact) 16.sp else 20.sp,
+                lineHeight = if (compact) 18.sp else 22.sp, fontWeight = FontWeight.Bold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = if (compact) 11.sp else 13.sp,
+                    lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -107,12 +122,12 @@ fun HomePage(onNav: (Page, Int?) -> Unit) {
     val signedIn by AccountStore.signedIn.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("İnternet radyo", "${favs.size} favori", Icons.Rounded.Radio, C.Blue) { onNav(Page.Radio, 0) }
-            Tile("FM radyo", if (fmStations.isEmpty()) "Cihazın radyosu" else "${fmStations.size} kanal", Icons.Rounded.Radio, C.Orange) { onNav(Page.Radio, 1) }
+            Tile("İnternet\nRadyo", "${favs.size} favori", Icons.Rounded.Radio, C.Blue) { onNav(Page.Radio, 0) }
+            Tile("FM\nRadyo", if (fmStations.isEmpty()) "Cihazın radyosu" else "${fmStations.size} kanal", Icons.Rounded.CellTower, C.Orange) { onNav(Page.Radio, 1) }
         }
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tile("Müzik", "USB ve dahili bellek", Icons.Rounded.MusicNote, C.Tints[0]) { onNav(Page.Music, null) }
-            Tile("YT Music", if (signedIn) "Hesap bağlı" else "Giriş yapılmadı", Icons.Rounded.LibraryMusic, C.Acc) { onNav(Page.Yt, null) }
+            Tile("YT Music", if (signedIn) "Hesap bağlı" else "Giriş", Icons.Rounded.PlayCircleFilled, C.Acc) { onNav(Page.Yt, null) }
         }
     }
 }

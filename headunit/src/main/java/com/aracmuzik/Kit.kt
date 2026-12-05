@@ -3,6 +3,10 @@ package com.aracmuzik
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +51,7 @@ object Theme {
     fun init(ctx: Context) {
         val p = ctx.applicationContext.getSharedPreferences("theme", Context.MODE_PRIVATE)
         prefs = p
-        mode = p.getInt("mode", 0)
+        mode = p.getInt("mode", 2)
     }
 
     fun set(value: Int) {
@@ -62,13 +66,14 @@ object C {
     var system by mutableStateOf(true)
     val dark: Boolean get() = when (Theme.mode) { 1 -> false; 2 -> true; else -> system }
 
-    val Bg: Color get() = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
-    val Card: Color get() = if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    val El: Color get() = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val Seg: Color get() = if (dark) Color(0xFF636366) else Color(0xFFC7C7CC)
-    val Mut: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
+    val Bg: Color get() = if (dark) Color(0xFF060D1C) else Color(0xFFF2F2F7)
+    val Card: Color get() = if (dark) Color(0xFF101C32) else Color(0xFFFFFFFF)
+    val El: Color get() = if (dark) Color(0xFF1B2D49) else Color(0xFFE5E5EA)
+    val Seg: Color get() = if (dark) Color(0xFF324D73) else Color(0xFFC7C7CC)
+    val Mut: Color get() = if (dark) Color(0xFFA7B7D0) else Color(0xFF6C6C70)
     val Text: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000)
 
+    val Focus = Color(0xFF52BDFF)
     val Acc = Color(0xFFFA2D48)
     val Grn = Color(0xFF30D158)
     val Live = Color(0xFFFF453A)
@@ -76,6 +81,35 @@ object C {
     val Orange = Color(0xFFFF9F0A)
     val Gray = Color(0xFF8E8E93)
     val Tints = listOf(Color(0xFF5E5CE6), Color(0xFFFF375F), Color(0xFFFF9F0A), Color(0xFF30B0C7), Color(0xFFBF5AF2))
+}
+
+/** A lightweight static gradient and wave; no blur, bitmap or animation on the head unit. */
+fun Modifier.neonSurface(
+    top: Color,
+    middle: Color,
+    bottom: Color,
+    glow: Color,
+    radius: Dp = 22.dp,
+    wave: Boolean = true,
+): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return clip(shape)
+        .background(Brush.linearGradient(listOf(top, middle, bottom)))
+        .drawBehind {
+            if (wave) {
+                val w = size.width
+                val h = size.height
+                val ribbon = Path().apply {
+                    moveTo(0f, h * 0.83f)
+                    cubicTo(w * 0.34f, h * 1.02f, w * 0.62f, h * 0.59f, w, h * 0.72f)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(ribbon, Brush.linearGradient(listOf(glow.copy(alpha = 0.07f), glow.copy(alpha = 0.40f))))
+            }
+        }
+        .border(1.dp, Brush.linearGradient(listOf(glow.copy(alpha = 0.72f), glow.copy(alpha = 0.12f), glow.copy(alpha = 0.55f))), shape)
 }
 
 /**

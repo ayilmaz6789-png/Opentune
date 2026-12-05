@@ -34,6 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -51,21 +55,24 @@ enum class Page(val label: String, val icon: ImageVector) {
 @Composable
 private fun Rail(page: Page, onSelect: (Page) -> Unit) {
     Column(
-        Modifier.width(96.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.Card).padding(vertical = 6.dp),
+        Modifier.width(88.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp))
+            .background(if (C.dark) Brush.verticalGradient(listOf(Color(0xFF14233F), Color(0xFF09162A))) else Brush.verticalGradient(listOf(C.Card, C.Card)))
+            .border(1.dp, if (C.dark) Color(0xFF254C77) else C.El, RoundedCornerShape(22.dp)).padding(vertical = 6.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Page.entries.forEach { p ->
             val on = p == page
             Column(
-                Modifier.width(86.dp).height(62.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (on) C.Acc.copy(alpha = 0.2f) else Color.Transparent)
+                Modifier.width(78.dp).weight(1f).clip(RoundedCornerShape(16.dp))
+                    .background(if (on && C.dark) Brush.verticalGradient(listOf(Color(0xFF14558A), Color(0xFF11345C))) else Brush.verticalGradient(listOf(if (on) C.Acc.copy(alpha = 0.15f) else Color.Transparent, if (on) C.Acc.copy(alpha = 0.08f) else Color.Transparent)))
+                    .border(1.dp, if (on && C.dark) C.Focus.copy(alpha = 0.7f) else Color.Transparent, RoundedCornerShape(16.dp))
                     .clickable { onSelect(p) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(p.icon, null, tint = if (on) C.Acc else C.Mut, modifier = Modifier.size(30.dp))
-                Text(p.label, color = if (on) C.Acc else C.Mut, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Icon(p.icon, null, tint = if (on && C.dark) C.Focus else if (on) C.Acc else C.Mut, modifier = Modifier.size(28.dp))
+                Text(p.label, color = if (on && !C.dark) C.Acc else C.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -91,14 +98,16 @@ fun AracRoot(vm: AracPlayer) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(C.Bg).padding(12.dp)) {
+    Box(Modifier.fillMaxSize().background(if (C.dark) Brush.linearGradient(listOf(Color(0xFF061321), Color(0xFF101837), Color(0xFF050C1A))) else Brush.linearGradient(listOf(C.Bg, C.Bg))).padding(10.dp)) {
         when {
             login -> LoginScreen { login = false }
             full -> FullPlayer(vm) { full = false }
             else -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Rail(page) { page = it }
                 Column(
-                    Modifier.weight(1.1f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.Card).padding(12.dp),
+                    Modifier.weight(1.0f).fillMaxHeight().clip(RoundedCornerShape(22.dp))
+                        .background(if (page == Page.Home && C.dark) Color.Transparent else C.Card)
+                        .padding(if (page == Page.Home && C.dark) 0.dp else 10.dp),
                 ) {
                     when (page) {
                         Page.Home -> HomePage { target, mode ->
@@ -111,7 +120,7 @@ fun AracRoot(vm: AracPlayer) {
                         Page.Settings -> SettingsPage { login = true }
                     }
                 }
-                NowPlayingCard(vm, Modifier.weight(0.9f).fillMaxHeight()) { full = true }
+                NowPlayingCard(vm, Modifier.weight(1.0f).fillMaxHeight()) { full = true }
             }
         }
     }
