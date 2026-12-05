@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.Box
@@ -19,6 +20,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -204,9 +208,9 @@ fun ListRow(
             .background(Brush.verticalGradient(listOf(if (selected) androidx.compose.ui.graphics.lerp(C.Card, C.Focus, 0.19f) else C.El.copy(alpha = 0.65f), C.Card)))
             .border(1.dp, if (selected) C.Focus.copy(alpha = 0.75f) else C.El, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         cover()
         Column(Modifier.weight(1f)) {
@@ -228,4 +232,41 @@ fun IconTap(icon: ImageVector, tint: Color, size: Dp = 28.dp, onClick: () -> Uni
 fun formatMs(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return "%d:%02d".format(s / 60, s % 60)
+}
+
+/** Source-specific rail, not a duplicate of the global source selector. */
+@Composable
+fun SectionRail(labels: List<String>, icons: List<ImageVector>, selected: Int, onSelect: (Int) -> Unit, footer: @Composable () -> Unit = {}) {
+    Column(Modifier.width(128.dp).fillMaxHeight().clip(RoundedCornerShape(13.dp))
+        .background(Brush.verticalGradient(listOf(C.Card, C.Bg))).border(1.dp, C.El, RoundedCornerShape(13.dp))
+        .padding(5.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        labels.forEachIndexed { i, label ->
+            val active = selected == i
+            val shape = RoundedCornerShape(9.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 39.dp).clip(shape)
+                .background(Brush.verticalGradient(listOf(if (active) Color(0xFF217FB8) else Color.Transparent, if (active) Color(0xFF124C88) else Color.Transparent)))
+                .border(1.dp, if (active) C.Focus.copy(alpha = 0.8f) else Color.Transparent, shape)
+                .clickable(onClickLabel = label) { onSelect(i) }.padding(horizontal = 6.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(icons[i], null, tint = if (active) Color.White else C.Mut, modifier = Modifier.size(19.dp))
+                Text(label, color = if (active) Color.White else C.Text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        footer()
+    }
+}
+
+@Composable
+fun SectionLayout(labels: List<String>, icons: List<ImageVector>, selected: Int, onSelect: (Int) -> Unit, footer: @Composable () -> Unit = {}, content: @Composable () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth < 320.dp) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ChipRow(labels, selected, onSelect, footer)
+                Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+            }
+        } else Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionRail(labels, icons, selected, onSelect, footer)
+            Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+        }
+    }
 }

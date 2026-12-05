@@ -30,6 +30,22 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import com.opentune.data.library.LibraryStore
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -154,15 +170,28 @@ private fun InternetPane(vm: AracPlayer) {
     val current by vm.currentSong.collectAsStateWithLifecycle()
 
     LaunchedEffect(tab, attempt) {
-        if (tab == 1 && top == null) {
+        if (tab != 0 && top == null) {
             failed = false
             runCatching { Radio.inCountry("TR", 100) }.onSuccess { top = it }.onFailure { failed = true }
         }
     }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChipRow(listOf("Favoriler", "Top 100"), tab, { tab = it })
-        val list = if (tab == 0) favs else top
+    var category by rememberSaveable { mutableStateOf("") }
+    var search by rememberSaveable { mutableStateOf("") }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    SectionLayout(listOf("Favoriler", "Tüm Radyolar", "Kategoriler"), listOf(Icons.Rounded.Star, Icons.Rounded.List, Icons.Rounded.Tune), tab, { tab = it; category = ""; search = "" }) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (tab == 0) "Favoriler" else if (tab == 1) "Top 100" else "Kategoriler", color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            IconTap(Icons.Rounded.Search, C.Mut, 21.dp) { showSearch = !showSearch; if (!showSearch) search = "" }
+        }
+        if (showSearch) OutlinedTextField(search, { search = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Radyo ara") })
+        val tags = remember(top) { top.orEmpty().flatMap { it.tags }.map { it.trim() }.filter { it.isNotBlank() }.groupingBy { it.lowercase() }.eachCount().entries.sortedByDescending { it.value }.take(18).map { it.key } }
+        if (tab == 2 && tags.isNotEmpty()) {
+            ChipRow(listOf("Tümü") + tags, if (category.isEmpty()) 0 else tags.indexOf(category) + 1, { category = if (it == 0) "" else tags[it - 1] })
+        }
+        val base = if (tab == 0) favs else top
+        val list = base?.filter { (category.isEmpty() || it.tags.any { tag -> tag.equals(category, true) }) && (search.isBlank() || it.name.contains(search, true)) }
         when {
             list == null && failed -> Column {
                 Hint("Radyo listesi alınamadı. İnternet bağlantısını kontrol et.")
@@ -191,6 +220,7 @@ private fun InternetPane(vm: AracPlayer) {
                     )
                 }
             }
+        }
         }
     }
 }
@@ -225,13 +255,13 @@ private fun FmPane() {
             if (note.isNotBlank()) Hint(note)
             Pill("Tekrar dene", C.Acc, Color.White) { Fm.retry(ctx) }
         }
-        true -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChipRow(listOf("Kanallar (${stations.size})", "Favoriler"), tab, { tab = it }) {
-                Pill(if (scanning) "Taranıyor…" else "Tara", C.Orange, Color.Black) { Fm.scan() }
-            }
-            val list = if (tab == 0) stations else stations.filter { it.freq in favs }
+        true -> SectionLayout(listOf("Kayıtlı İstasyonlar", "Frekans Listesi", "Manuel Ayar"), listOf(Icons.Rounded.Star, Icons.Rounded.List, Icons.Rounded.Tune), tab, { tab = it }, footer = {
+            Pill(if (scanning) "Taranıyor…" else "Tara", C.El, C.Focus) { Fm.scan() }
+        }) {
+            if (tab == 2) FmTuner() else {
+            val list = if (tab == 1) stations else stations.filter { it.freq in favs }
             if (list.isEmpty()) {
-                Hint(if (tab == 0) "Henüz kanal yok. Tara düğmesine basınca radyo kanalları bulunur ve kaydedilir." else "Henüz favori yok. Kanallardaki kalple ekleyebilirsin.")
+                Hint(if (tab == 1) "Henüz kanal yok. Tara düğmesine basınca radyo kanalları bulunur ve kaydedilir." else "Henüz favori yok. Kanallardaki kalple ekleyebilirsin.")
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     itemsIndexed(list, key = { i, st -> "$i:${st.freq}" }) { i, st ->
@@ -253,6 +283,41 @@ private fun FmPane() {
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun FmTuner() {
+    val freq by Fm.freq.collectAsStateWithLifecycle()
+    val stereo by Fm.stereo.collectAsStateWithLifecycle()
+    val rds by Fm.ps.collectAsStateWithLifecycle()
+    val lo = Fm.minFreq
+    val hi = Fm.maxFreq.coerceAtLeast(lo + 1)
+    Column(Modifier.fillMaxSize().padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        Text(if (stereo) "STEREO" else "FM", color = C.Focus, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTap(Icons.Rounded.ChevronLeft, C.Text) { Fm.tuneAndPlay(freq - Fm.step) }
+            Text(Fm.format(freq) + " MHz", color = C.Text, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+            IconTap(Icons.Rounded.ChevronRight, C.Text) { Fm.tuneAndPlay(freq + Fm.step) }
+        }
+        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+            for (i in 0..80) {
+                val x = size.width * i / 80f
+                drawLine(C.Focus.copy(alpha = if (i % 5 == 0) 0.8f else 0.35f), Offset(x, size.height * if (i % 5 == 0) 0.1f else 0.45f), Offset(x, size.height), 1.dp.toPx())
+            }
+            val x = size.width * ((freq - lo).toFloat() / (hi - lo)).coerceIn(0f, 1f)
+            drawLine(Color.White, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(lo, 9000, 9500, 10000, 10500, hi).filter { it in lo..hi }.distinct().sorted().forEach { Text(Fm.format(it), color = C.Mut, fontSize = 11.sp) }
+        }
+        var draft by remember(freq) { mutableStateOf(freq.toFloat().coerceIn(lo.toFloat(), hi.toFloat())) }
+        Slider(draft, { draft = it }, valueRange = lo.toFloat()..hi.toFloat(), onValueChangeFinished = {
+            val step = Fm.step.coerceAtLeast(1)
+            Fm.tuneAndPlay((draft / step).toInt() * step)
+        })
+        Text(rds.ifBlank { "Manuel frekans ayarı" }, color = C.Mut, fontSize = 13.sp)
     }
 }
 
@@ -291,9 +356,11 @@ fun MusicPage(vm: AracPlayer) {
         val sel = labels.getOrElse(src) { "Tümü" }
         val shown = remember(items, sel) { all.filter { sel == "Tümü" || LocalSources.label(it.volume) == sel } }
         val songs = remember(shown) { shown.map { it.song } }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChipRow(listOf("Parçalar", "Klasörler"), tab, { tab = it }) {
-                IconTap(Icons.Rounded.Refresh, C.Mut) { reload++ }
+        SectionLayout(listOf("Tüm Şarkılar", "Klasörler", "Çalma Listeleri"), listOf(Icons.Rounded.MusicNote, Icons.Rounded.Folder, Icons.Rounded.LibraryMusic), tab, { tab = it }) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(listOf("Tüm Şarkılar", "Klasörler", "Çalma Listeleri").getOrElse(tab) { "Müzik" }, color = C.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                IconTap(Icons.Rounded.Refresh, C.Mut, 22.dp) { reload++ }
             }
             // The source: everything, the device's own storage, or a USB stick / card.
             ChipRow(labels, labels.indexOf(sel).coerceAtLeast(0), { src = it })
@@ -311,6 +378,7 @@ fun MusicPage(vm: AracPlayer) {
                         )
                     }
                 }
+                tab == 2 -> LocalLists(vm)
                 else -> {
                     val albums = remember(shown) { shown.groupBy { it.folder.ifBlank { "Diğer" } }.toList() }
                     LazyColumn(Modifier.fillMaxSize()) {
@@ -327,6 +395,20 @@ fun MusicPage(vm: AracPlayer) {
                     }
                 }
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun LocalLists(vm: AracPlayer) {
+    val lists by LibraryStore.playlists.collectAsStateWithLifecycle()
+    val local = lists.map { it to it.songs.filter { song -> LocalMusic.isLocal(song.videoId) }.map { song -> song.toSong() } }.filter { it.second.isNotEmpty() }
+    if (local.isEmpty()) Hint("Yerel çalma listesi bulunamadı.")
+    else LazyColumn(Modifier.fillMaxSize()) {
+        itemsIndexed(local, key = { _, item -> item.first.id }) { i, item ->
+            ListRow(cover = { Cover(item.first.coverUrl, 44.dp, 10.dp, Icons.Rounded.LibraryMusic, i) }, title = item.first.name,
+                sub = "${item.second.size} parça", selected = false, onClick = { vm.playAll(item.second, 0, false, item.first.name) })
         }
     }
 }
@@ -427,12 +509,15 @@ fun YtPage(vm: AracPlayer, onLogin: () -> Unit, onPlay: () -> Unit = {}) {
         if (o != null) {
             CollectionView(vm, o, onPlay) { open = null }
         } else {
-            ChipRow(listOf("İndirilenler", "Listelerim", "Geçmiş", "Öneriler"), tab, { tab = it })
-            when (tab) {
-                0 -> OfflineLibrary(vm, onPlay) { open = it }
-                1 -> PlaylistsList(onLogin) { open = it }
-                2 -> RecentList(vm, onPlay)
-                else -> RecommendedList(vm, onPlay) { open = it }
+            SectionLayout(listOf("İndirilenler", "Çalma Listeleri", "Geçmiş", "Öneriler"), listOf(Icons.Rounded.Download, Icons.Rounded.LibraryMusic, Icons.Rounded.History, Icons.Rounded.Home), tab, { tab = it }) {
+                Column(Modifier.fillMaxSize()) {
+                    when (tab) {
+                        0 -> OfflineLibrary(vm, onPlay) { open = it }
+                        1 -> PlaylistsList(onLogin) { open = it }
+                        2 -> RecentList(vm, onPlay)
+                        else -> RecommendedList(vm, onPlay) { open = it }
+                    }
+                }
             }
         }
     }
@@ -594,19 +679,19 @@ private fun RecommendedList(vm: AracPlayer, onPlay: () -> Unit, onOpen: (ShelfIt
                 item(key = "h$si") {
                     Text(shelf.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp))
                 }
-                itemsIndexed(shelf.items.take(8), key = { j, _ -> "i$si:$j" }) { j, entry ->
+                item(key = "cards$si") {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                shelf.items.take(8).forEachIndexed { j, entry ->
                     val song = songs.firstOrNull { it.videoId == entry.videoId }
-                    ListRow(
-                        cover = { Cover(entry.thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.MusicNote, j) },
-                        title = entry.title,
-                        sub = entry.subtitle,
-                        selected = song != null && current?.videoId == song.videoId,
-                        onClick = {
-                            if (song != null) { vm.playAll(songs, songs.indexOf(song), false, shelf.title); onPlay() }
-                            else if (entry.browseId != null) onOpen(entry)
-                        },
-                        trailing = { if (song != null) DownloadButton(song) },
-                    )
+                    Column(Modifier.size(width = 122.dp, height = 152.dp).clip(RoundedCornerShape(12.dp)).background(C.El).clickable {
+                        if (song != null) { vm.playAll(songs, songs.indexOf(song), false, shelf.title); onPlay() }
+                        else if (entry.browseId != null) onOpen(entry)
+                    }.padding(5.dp)) {
+                        Cover(entry.thumbnailUrl.artworkAt(480), 112.dp, 9.dp, Icons.Rounded.MusicNote, j)
+                        Text(entry.title, color = C.Text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                }
                 }
             }
         }

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Radio
@@ -98,7 +99,7 @@ private fun SourceBar(page: Page, mode: Int, compact: Boolean, onSelect: (Page, 
 
 @Composable
 fun AracRoot(vm: AracPlayer) {
-    var page by rememberSaveable { mutableStateOf(Page.Radio) }
+    var page by rememberSaveable { mutableStateOf(Page.Home) }
     var radioMode by rememberSaveable { mutableIntStateOf(0) }
     var full by rememberSaveable { mutableStateOf(false) }
     var login by remember { mutableStateOf(false) }
@@ -108,11 +109,11 @@ fun AracRoot(vm: AracPlayer) {
     LaunchedEffect(Unit) { Fm.pausePlayer = { vm.player.pause() } }
     LaunchedEffect(playing) { if (playing && Fm.active.value) Fm.release() }
 
-    BackHandler(full || login || page != Page.Radio || radioMode != 0) {
+    BackHandler(full || login || page != Page.Home) {
         when {
             login -> login = false
             full -> full = false
-            else -> { page = Page.Radio; radioMode = 0 }
+            else -> { page = Page.Home; radioMode = 0 }
         }
     }
 
@@ -121,12 +122,19 @@ fun AracRoot(vm: AracPlayer) {
         val narrow = maxWidth < 540.dp
         // Keep the source composition alive while the full player covers it.
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SourceBar(page, radioMode, narrow) { target, mode -> page = target; radioMode = mode }
+            if (page == Page.Home) SourceBar(page, radioMode, narrow) { target, mode -> page = target; radioMode = mode }
+            else Row(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(C.El, C.Card))).padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clickable { page = Page.Home }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ChevronLeft, "Ana sayfa", tint = C.Text, modifier = Modifier.size(27.dp)) }
+                val icon = when (page) { Page.Radio -> if (radioMode == 0) Icons.Rounded.Language else Icons.Rounded.CellTower; Page.Yt -> Icons.Rounded.PlayCircleFilled; else -> page.icon }
+                Icon(icon, null, tint = C.Focus, modifier = Modifier.size(24.dp))
+                Text(when (page) { Page.Radio -> if (radioMode == 0) "İnternet Radyo" else "FM Radyo"; else -> page.label }, color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                Box(Modifier.size(40.dp).clickable { page = Page.Settings }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Settings, "Ayarlar", tint = C.Mut, modifier = Modifier.size(24.dp)) }
+            }
             val content: @Composable (Modifier) -> Unit = { mod ->
                 Column(mod.clip(RoundedCornerShape(18.dp)).background(C.Card).padding(8.dp)) {
                     states.SaveableStateProvider(page.name + if (page == Page.Radio) radioMode.toString() else "") {
                         when (page) {
-                            Page.Home -> HomePage { target, mode -> page = target; if (mode != null) radioMode = mode }
+                            Page.Home -> RadioPage(vm, 0) {}
                             Page.Radio -> RadioPage(vm, radioMode) { radioMode = it }
                             Page.Music -> MusicPage(vm)
                             Page.Yt -> YtPage(vm, onLogin = { login = true }, onPlay = { full = true })
@@ -135,11 +143,11 @@ fun AracRoot(vm: AracPlayer) {
                     }
                 }
             }
-            if (narrow) {
+            if (page == Page.Yt || page == Page.Settings || narrow) {
                 content(Modifier.weight(1f).fillMaxWidth())
-                NowPlayingCard(vm, Modifier.fillMaxWidth().height(150.dp)) { full = true }
+                MiniPlayer(vm, Modifier.fillMaxWidth().height(60.dp)) { full = true }
             } else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                content(Modifier.weight(1.1f).fillMaxHeight())
+                content(Modifier.weight(1.75f).fillMaxHeight())
                 NowPlayingCard(vm, Modifier.weight(1f).fillMaxHeight()) { full = true }
             }
         }
