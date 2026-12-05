@@ -1,5 +1,6 @@
 package com.aracmuzik
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.rounded.SmartDisplay
 import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
