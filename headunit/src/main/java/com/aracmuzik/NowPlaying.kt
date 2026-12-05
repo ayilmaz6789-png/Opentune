@@ -4,6 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.opentune.data.download.Downloads
+import com.opentune.data.model.PLAYER_ART_PX
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -125,12 +128,12 @@ fun Transport(
             verticalAlignment = Alignment.CenterVertically) {
             if (!small) left()
             TransportTap(Icons.Rounded.SkipPrevious, "Önceki", fg, side, onPrev)
-            Box(Modifier.size(playSize).clip(CircleShape).background(fg)
+            Box(Modifier.size(playSize).clip(CircleShape).background(Brush.verticalGradient(listOf(Color(0xFF87D6FA), Color(0xFF3289C6))))
                 .border(2.dp, if (onArt) C.Focus.copy(alpha = 0.65f) else C.Focus, CircleShape)
                 .clickable(onClickLabel = if (playing) "Duraklat" else "Oynat", onClick = onPlay),
                 contentAlignment = Alignment.Center) {
                 Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (playing) "Duraklat" else "Oynat", tint = inv, modifier = Modifier.size(playSize * 0.58f))
+                    if (playing) "Duraklat" else "Oynat", tint = Color(0xFF071B32), modifier = Modifier.size(playSize * 0.58f))
             }
             TransportTap(Icons.Rounded.SkipNext, "Sonraki", fg, side, onNext)
             if (!small) right()
@@ -140,7 +143,7 @@ fun Transport(
 
 @Composable
 private fun TransportTap(icon: ImageVector, label: String, tint: Color, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
-    Box(Modifier.size(size).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+    Box(Modifier.size(size).clip(RoundedCornerShape(15.dp)).background(Brush.verticalGradient(listOf(if (C.dark || tint == Color.White) Color(0xFF344B63) else C.El, if (C.dark || tint == Color.White) Color(0xFF192D42) else C.Card))).border(1.dp, C.Focus.copy(alpha = 0.23f), RoundedCornerShape(15.dp)).clickable(onClickLabel = label, onClick = onClick),
         contentAlignment = Alignment.Center) {
         Icon(icon, label, tint = tint, modifier = Modifier.size(size * 0.74f))
     }
@@ -217,10 +220,10 @@ private fun BigArt(song: Song?, modifier: Modifier) {
     Box(modifier.background(C.Tints[Math.floorMod(seed, C.Tints.size)]), contentAlignment = Alignment.Center) {
         when {
             song == null -> Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(110.dp))
-            song.isRadio() -> Cover(song.artworkAt(300), 140.dp, 28.dp, Icons.Rounded.Radio, seed)
+            song.isRadio() -> Cover(song.artworkAt(720), 140.dp, 28.dp, Icons.Rounded.Radio, seed)
             else -> {
                 Icon(Icons.Rounded.MusicNote, null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(110.dp))
-                AsyncImage(model = song.artworkAt(720), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = Downloads.artFor(song.videoId)?.absolutePath ?: song.artworkAt(PLAYER_ART_PX), contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -472,8 +475,11 @@ fun FullPlayer(vm: AracPlayer, onClose: () -> Unit) {
     val s = song
     val live = s?.isRadio() == true
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Pill("‹  Geri", C.Card, C.Acc) { onClose() }
+        Row(Modifier.fillMaxWidth().pointerInput(onClose) {
+            var drag = 0f
+            detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = { if (drag > 40.dp.toPx()) onClose() }) { change, amount -> change.consume(); drag += amount }
+        }, verticalAlignment = Alignment.CenterVertically) {
+            Pill("⌄  Geri", C.Card, C.Focus) { onClose() }
             Text(
                 "ŞİMDİ ÇALIYOR · " + if (fmOn) "FM RADYO" else (s?.sourceName()?.uppercase() ?: ""),
                 color = C.Mut, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f),

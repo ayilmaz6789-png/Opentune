@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import com.opentune.data.MusicRepository
 import com.opentune.data.download.Downloads
+import com.opentune.data.download.DownloadedLists
 import com.opentune.data.model.Song
 
 /**
@@ -27,21 +28,23 @@ object PlaylistDownloads {
     }
 
     /** Queues every song of the playlist and remembers the list. */
-    suspend fun download(ctx: Context, browseId: String): Boolean {
+    suspend fun download(ctx: Context, browseId: String, title: String, subtitle: String, art: String?): Boolean {
         val songs: List<Song> = runCatching { MusicRepository.collection(browseId).songs }.getOrNull().orEmpty()
         if (songs.isEmpty()) return false
         songs.forEach { Downloads.enqueue(ctx, it) }
-        remember(browseId, songs.map { it.videoId })
+        remember(browseId, songs.map { it.videoId }, title, subtitle, art)
         return true
     }
 
-    fun remember(browseId: String, ids: List<String>) {
+    fun remember(browseId: String, ids: List<String>, title: String, subtitle: String, art: String?) {
+        DownloadedLists.save(browseId, title, subtitle, art, ids)
         prefs?.edit()?.putString(browseId, ids.joinToString(","))?.apply()
         _map.value = _map.value + (browseId to ids)
     }
 
     fun forget(ctx: Context, browseId: String) {
         _map.value[browseId]?.forEach { Downloads.remove(ctx, it) }
+        DownloadedLists.remove(browseId)
         prefs?.edit()?.remove(browseId)?.apply()
         _map.value = _map.value - browseId
     }

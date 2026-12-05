@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +24,9 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Radio
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -52,35 +60,45 @@ enum class Page(val label: String, val icon: ImageVector) {
     Settings("Ayarlar", Icons.Rounded.Settings),
 }
 
+private data class SourceTab(val label: String, val icon: ImageVector, val page: Page, val mode: Int = 0)
 @Composable
-private fun Rail(page: Page, onSelect: (Page) -> Unit) {
-    Column(
-        Modifier.width(88.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp))
-            .background(if (C.dark) Brush.verticalGradient(listOf(Color(0xFF14233F), Color(0xFF09162A))) else Brush.verticalGradient(listOf(C.Card, C.Card)))
-            .border(1.dp, if (C.dark) Color(0xFF254C77) else C.El, RoundedCornerShape(22.dp)).padding(vertical = 6.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Page.entries.forEach { p ->
-            val on = p == page
-            Column(
-                Modifier.width(78.dp).weight(1f).clip(RoundedCornerShape(16.dp))
-                    .background(if (on && C.dark) Brush.verticalGradient(listOf(Color(0xFF14558A), Color(0xFF11345C))) else Brush.verticalGradient(listOf(if (on) C.Acc.copy(alpha = 0.15f) else Color.Transparent, if (on) C.Acc.copy(alpha = 0.08f) else Color.Transparent)))
-                    .border(1.dp, if (on && C.dark) C.Focus.copy(alpha = 0.7f) else Color.Transparent, RoundedCornerShape(16.dp))
-                    .clickable { onSelect(p) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(p.icon, null, tint = if (on && C.dark) C.Focus else if (on) C.Acc else C.Mut, modifier = Modifier.size(28.dp))
-                Text(p.label, color = if (on && !C.dark) C.Acc else C.Text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun SourceBar(page: Page, mode: Int, compact: Boolean, onSelect: (Page, Int) -> Unit) {
+    val tabs = listOf(SourceTab(if (compact) "Radyo" else "İnternet Radyo", Icons.Rounded.Language, Page.Radio),
+        SourceTab("FM Radyo", Icons.Rounded.CellTower, Page.Radio, 1),
+        SourceTab("Müzik", Icons.Rounded.MusicNote, Page.Music),
+        SourceTab("YT Music", Icons.Rounded.PlayCircleFilled, Page.Yt))
+    Row(Modifier.fillMaxWidth().height(46.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tabs.forEach { tab ->
+            val selected = page == tab.page && (page != Page.Radio || mode == tab.mode)
+            val shape = RoundedCornerShape(16.dp)
+            val top = if (selected) Color(0xFF197CB7) else if (C.dark) Color(0xFF324A63) else C.El
+            val bottom = if (selected) Color(0xFF124B8C) else C.Card
+            Box(Modifier.weight(1f).fillMaxHeight().clip(shape)
+                .background(Brush.verticalGradient(listOf(top, bottom)))
+                .border(1.dp, if (selected) C.Focus else C.Seg.copy(alpha = 0.65f), shape)
+                .clickable(onClickLabel = tab.label) { onSelect(tab.page, tab.mode) }.padding(horizontal = 3.dp),
+                contentAlignment = Alignment.Center) {
+                val tint = if (selected) Color.White else C.Text
+                if (compact) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(tab.icon, null, tint = tint, modifier = Modifier.size(21.dp))
+                    Text(tab.label, color = tint, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(tab.icon, null, tint = tint, modifier = Modifier.size(25.dp))
+                    Text(tab.label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
+        }
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(C.Card)
+            .border(1.dp, if (page == Page.Settings) C.Focus else C.El, RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = "Ayarlar") { onSelect(Page.Settings, mode) }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Settings, "Ayarlar", tint = C.Text, modifier = Modifier.size(24.dp))
         }
     }
 }
 
 @Composable
 fun AracRoot(vm: AracPlayer) {
-    var page by rememberSaveable { mutableStateOf(Page.Home) }
+    var page by rememberSaveable { mutableStateOf(Page.Radio) }
     var radioMode by rememberSaveable { mutableIntStateOf(0) }
     var full by rememberSaveable { mutableStateOf(false) }
     var login by remember { mutableStateOf(false) }
@@ -90,38 +108,47 @@ fun AracRoot(vm: AracPlayer) {
     LaunchedEffect(Unit) { Fm.pausePlayer = { vm.player.pause() } }
     LaunchedEffect(playing) { if (playing && Fm.active.value) Fm.release() }
 
-    BackHandler(full || login || page != Page.Home) {
+    BackHandler(full || login || page != Page.Radio || radioMode != 0) {
         when {
             login -> login = false
             full -> full = false
-            else -> page = Page.Home
+            else -> { page = Page.Radio; radioMode = 0 }
         }
     }
 
-    Box(Modifier.fillMaxSize().background(if (C.dark) Brush.linearGradient(listOf(Color(0xFF061321), Color(0xFF101837), Color(0xFF050C1A))) else Brush.linearGradient(listOf(C.Bg, C.Bg))).padding(10.dp)) {
-        when {
-            login -> LoginScreen { login = false }
-            full -> FullPlayer(vm) { full = false }
-            else -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Rail(page) { page = it }
-                Column(
-                    Modifier.weight(1.0f).fillMaxHeight().clip(RoundedCornerShape(22.dp))
-                        .background(if (page == Page.Home && C.dark) Color.Transparent else C.Card)
-                        .padding(if (page == Page.Home && C.dark) 0.dp else 10.dp),
-                ) {
-                    when (page) {
-                        Page.Home -> HomePage { target, mode ->
-                            page = target
-                            if (mode != null) radioMode = mode
+    val states = rememberSaveableStateHolder()
+    BoxWithConstraints(Modifier.fillMaxSize().background(C.Bg).padding(8.dp)) {
+        val narrow = maxWidth < 540.dp
+        // Keep the source composition alive while the full player covers it.
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SourceBar(page, radioMode, narrow) { target, mode -> page = target; radioMode = mode }
+            val content: @Composable (Modifier) -> Unit = { mod ->
+                Column(mod.clip(RoundedCornerShape(18.dp)).background(C.Card).padding(8.dp)) {
+                    states.SaveableStateProvider(page.name + if (page == Page.Radio) radioMode.toString() else "") {
+                        when (page) {
+                            Page.Home -> HomePage { target, mode -> page = target; if (mode != null) radioMode = mode }
+                            Page.Radio -> RadioPage(vm, radioMode) { radioMode = it }
+                            Page.Music -> MusicPage(vm)
+                            Page.Yt -> YtPage(vm, onLogin = { login = true }, onPlay = { full = true })
+                            Page.Settings -> SettingsPage { login = true }
                         }
-                        Page.Radio -> RadioPage(vm, radioMode) { radioMode = it }
-                        Page.Music -> MusicPage(vm)
-                        Page.Yt -> YtPage(vm) { login = true }
-                        Page.Settings -> SettingsPage { login = true }
                     }
                 }
-                NowPlayingCard(vm, Modifier.weight(1.0f).fillMaxHeight()) { full = true }
             }
+            if (narrow) {
+                content(Modifier.weight(1f).fillMaxWidth())
+                NowPlayingCard(vm, Modifier.fillMaxWidth().height(150.dp)) { full = true }
+            } else Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                content(Modifier.weight(1.1f).fillMaxHeight())
+                NowPlayingCard(vm, Modifier.weight(1f).fillMaxHeight()) { full = true }
+            }
+        }
+        if (login || full) {
+            Box(Modifier.fillMaxSize().zIndex(1f).background(C.Bg).clickable(enabled = true, onClick = {})) {
+                if (login) LoginScreen { login = false }
+                else FullPlayer(vm) { full = false }
+            }
+            BackHandler { if (login) login = false else full = false }
         }
     }
 }

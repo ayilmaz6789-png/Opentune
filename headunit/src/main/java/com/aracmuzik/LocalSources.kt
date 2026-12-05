@@ -21,7 +21,7 @@ fun fixMojibake(s: String): String {
 
 /** Music files on the device, read per storage volume so USB sticks and cards can be told apart. */
 object LocalSources {
-    class Item(val song: Song, val volume: String, val album: String)
+    class Item(val song: Song, val volume: String, val album: String, val folder: String)
 
     fun label(volume: String) = if (volume == "external_primary" || volume == "external") "Dahili" else "USB / Kart"
 
@@ -37,6 +37,7 @@ object LocalSources {
             MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.ALBUM_ID,
             MediaStore.Audio.Media.DURATION,
+            if (Build.VERSION.SDK_INT >= 29) MediaStore.Audio.Media.RELATIVE_PATH else MediaStore.Audio.Media.DATA,
         )
         val out = ArrayList<Item>()
         for (v in volumes) {
@@ -61,7 +62,7 @@ object LocalSources {
                             durationText = formatMs(c.getLong(5)),
                             albumName = album,
                         ),
-                        v, album,
+                        v, album, c.getString(6)?.let { if (Build.VERSION.SDK_INT >= 29) it.trimEnd('/') else java.io.File(it).parent.orEmpty() }.orEmpty(),
                     )
                 }
             }

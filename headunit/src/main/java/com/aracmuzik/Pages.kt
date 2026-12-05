@@ -68,6 +68,8 @@ import com.opentune.data.MusicRepository
 import com.opentune.data.account.AccountStore
 import com.opentune.data.download.DownloadState
 import com.opentune.data.download.Downloads
+import com.opentune.data.download.DownloadedLists
+import androidx.activity.compose.BackHandler
 import com.opentune.data.history.History
 import com.opentune.data.local.LocalMusic
 import com.opentune.data.model.HomeShelf
@@ -137,7 +139,6 @@ fun HomePage(onNav: (Page, Int?) -> Unit) {
 @Composable
 fun RadioPage(vm: AracPlayer, mode: Int, onMode: (Int) -> Unit) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Segmented(listOf("İnternet radyo", "FM radyo"), mode, onMode)
         if (mode == 0) InternetPane(vm) else FmPane()
     }
 }
@@ -145,7 +146,7 @@ fun RadioPage(vm: AracPlayer, mode: Int, onMode: (Int) -> Unit) {
 @Composable
 private fun InternetPane(vm: AracPlayer) {
     // Top 100 is the default view; favourites are one tap away.
-    var tab by rememberSaveable { mutableIntStateOf(1) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     val favs by Radio.favourites.collectAsStateWithLifecycle()
     var top by remember { mutableStateOf<List<Radio.Station>?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -160,7 +161,7 @@ private fun InternetPane(vm: AracPlayer) {
     }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ChipRow(listOf("Top 100", "Favoriler"), if (tab == 1) 0 else 1, { tab = if (it == 0) 1 else 0 })
+        ChipRow(listOf("Favoriler", "Top 100"), tab, { tab = it })
         val list = if (tab == 0) favs else top
         when {
             list == null && failed -> Column {
@@ -291,7 +292,7 @@ fun MusicPage(vm: AracPlayer) {
         val shown = remember(items, sel) { all.filter { sel == "Tümü" || LocalSources.label(it.volume) == sel } }
         val songs = remember(shown) { shown.map { it.song } }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChipRow(listOf("Parçalar", "Albümler"), tab, { tab = it }) {
+            ChipRow(listOf("Parçalar", "Klasörler"), tab, { tab = it }) {
                 IconTap(Icons.Rounded.Refresh, C.Mut) { reload++ }
             }
             // The source: everything, the device's own storage, or a USB stick / card.
@@ -311,12 +312,12 @@ fun MusicPage(vm: AracPlayer) {
                     }
                 }
                 else -> {
-                    val albums = remember(shown) { shown.groupBy { it.album.ifBlank { "Bilinmeyen albüm" } }.toList() }
+                    val albums = remember(shown) { shown.groupBy { it.folder.ifBlank { "Diğer" } }.toList() }
                     LazyColumn(Modifier.fillMaxSize()) {
                         itemsIndexed(albums, key = { i, a -> "$i:${a.first}" }) { i, a ->
                             val list = a.second.map { it.song }
                             ListRow(
-                                cover = { Cover(list.first().thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.Album, i) },
+                                cover = { Cover(list.first().thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.LibraryMusic, i) },
                                 title = a.first,
                                 sub = "${list.first().artist} · ${list.size} parça",
                                 selected = false,
@@ -335,13 +336,12 @@ fun MusicPage(vm: AracPlayer) {
 @Composable
 fun DownloadButton(song: Song) {
     val ctx = LocalContext.current
-    val all by Downloads.entries.collectAsStateWithLifecycle()
-    val entry = all[song.videoId]
+    val entry by Downloads.entry(song.videoId).collectAsStateWithLifecycle(initialValue = Downloads.entryNow(song.videoId))
     val state = entry?.state
     val progress = entry?.progress ?: 0f
     when (state) {
         DownloadState.DONE -> Row(
-            Modifier.clip(RoundedCornerShape(16.dp)).clickable { Downloads.remove(ctx, song.videoId) }.padding(horizontal = 8.dp, vertical = 12.dp),
+            Modifier.clip(RoundedCornerShape(16.dp)).padding(horizontal = 8.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
@@ -368,21 +368,31 @@ private fun PlaylistDl(item: ShelfItem) {
         val ids = map[id]
         when {
             ids != null && ids.isNotEmpty() -> {
-                val done = ids.count { all[it]?.state == DownloadState.DONE }
+                val done = ids.count { all[it]?.state == DownloadState.DONE && Downloads.fileFor(it) != null }
                 if (done == ids.size) {
                     Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Rounded.CheckCircle, null, tint = C.Grn, modifier = Modifier.size(26.dp))
                         Text("Çevrimdışı", color = C.Grn, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 } else {
-                    Text("$done/${ids.size}", color = C.Mut, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                    val progress = ids.sumOf { key ->
+                        val e = all[key]
+                        when {
+                            e?.state == DownloadState.DONE && Downloads.fileFor(key) != null -> 1.0
+                            e?.state == DownloadState.DOWNLOADING -> e.progress.coerceIn(0f, 1f).toDouble()
+                            else -> 0.0
+                        }
+                    } / ids.size
+                    val failed = ids.any { all[it]?.state == DownloadState.FAILED }
+                    Text("%${(progress * 100).toInt()} · $done/${ids.size}", color = if (failed) C.Orange else C.Mut, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                    if (failed) IconTap(Icons.Rounded.Refresh, C.Orange) { ids.forEach { Downloads.retry(ctx, it) } }
                 }
             }
             busy -> Text("…", color = C.Mut, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 14.dp))
             else -> IconTap(Icons.Rounded.Download, C.Mut) {
                 busy = true
                 scope.launch {
-                    PlaylistDownloads.download(ctx, id)
+                    PlaylistDownloads.download(ctx, id, item.title, item.subtitle, item.thumbnailUrl)
                     busy = false
                 }
             }
@@ -391,16 +401,16 @@ private fun PlaylistDl(item: ShelfItem) {
 }
 
 @Composable
-private fun SongList(vm: AracPlayer, songs: List<Song>, source: String) {
+private fun SongList(vm: AracPlayer, songs: List<Song>, source: String, onPlay: () -> Unit = {}) {
     val current by vm.currentSong.collectAsStateWithLifecycle()
     LazyColumn(Modifier.fillMaxSize()) {
         itemsIndexed(songs, key = { i, s -> "$i:${s.videoId}" }) { i, s ->
             ListRow(
-                cover = { Cover(s.artworkAt(ROW_ART_PX), 50.dp, 12.dp, Icons.Rounded.MusicNote, i) },
+                cover = { Cover(Downloads.artFor(s.videoId)?.absolutePath ?: s.artworkAt(ROW_ART_PX), 50.dp, 12.dp, Icons.Rounded.MusicNote, i) },
                 title = s.title,
                 sub = s.artist,
                 selected = current?.videoId == s.videoId,
-                onClick = { vm.playAll(songs, i, false, source) },
+                onClick = { vm.playAll(songs, i, false, source); onPlay() },
                 trailing = { DownloadButton(s) },
             )
         }
@@ -408,31 +418,75 @@ private fun SongList(vm: AracPlayer, songs: List<Song>, source: String) {
 }
 
 @Composable
-fun YtPage(vm: AracPlayer, onLogin: () -> Unit) {
-    var tab by rememberSaveable { mutableIntStateOf(1) }
+fun YtPage(vm: AracPlayer, onLogin: () -> Unit, onPlay: () -> Unit = {}) {
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var open by remember { mutableStateOf<ShelfItem?>(null) }
+    BackHandler(open != null) { open = null }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val o = open
         if (o != null) {
-            CollectionView(vm, o) { open = null }
+            CollectionView(vm, o, onPlay) { open = null }
         } else {
-            ChipRow(listOf("Son çalınanlar", "Listelerim", "Öneriler"), tab, { tab = it })
+            ChipRow(listOf("İndirilenler", "Listelerim", "Geçmiş", "Öneriler"), tab, { tab = it })
             when (tab) {
-                0 -> RecentList(vm)
+                0 -> OfflineLibrary(vm, onPlay) { open = it }
                 1 -> PlaylistsList(onLogin) { open = it }
-                else -> RecommendedList(vm) { open = it }
+                2 -> RecentList(vm, onPlay)
+                else -> RecommendedList(vm, onPlay) { open = it }
             }
         }
     }
 }
 
 @Composable
-private fun RecentList(vm: AracPlayer) {
+private fun OfflineLibrary(vm: AracPlayer, onPlay: () -> Unit, onOpen: (ShelfItem) -> Unit) {
+    val all by Downloads.entries.collectAsStateWithLifecycle()
+    val saved by DownloadedLists.lists.collectAsStateWithLifecycle()
+    val legacy by PlaylistDownloads.map.collectAsStateWithLifecycle()
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    ChipRow(listOf("Listeler", "Parçalar"), mode, { mode = it })
+    if (mode == 0) {
+        val lists = saved + legacy.filterKeys { id -> saved.none { it.id == id } }.map { (id, ids) ->
+            DownloadedLists.Saved(id, "İndirilen liste", songIds = ids)
+        }
+        if (lists.isEmpty()) Hint("Henüz indirilmiş liste yok. Listelerim bölümünden indirebilirsin.")
+        else LazyColumn(Modifier.fillMaxSize()) {
+            itemsIndexed(lists, key = { _, it -> it.id }) { i, list ->
+                val item = ShelfItem(list.title, list.subtitle, list.thumbnailUrl, null, list.id)
+                val done = list.songIds.count { all[it]?.state == DownloadState.DONE && Downloads.fileFor(it) != null }
+                ListRow(
+                    cover = { Cover(Downloads.artFor(list.songIds.firstOrNull().orEmpty())?.absolutePath ?: list.thumbnailUrl, 50.dp, 12.dp, Icons.Rounded.LibraryMusic, i) },
+                    title = list.title, sub = "$done/${list.songIds.size} parça hazır",
+                    selected = false, onClick = { onOpen(item) }, trailing = { PlaylistDl(item) },
+                )
+            }
+        }
+    } else {
+        val songs = all.values.sortedByDescending { it.addedAt }.map { it.song.toSong() }
+        if (songs.isEmpty()) Hint("Henüz indirilen parça yok.")
+        else {
+            val ready = songs.filter { Downloads.fileFor(it.videoId) != null }
+            LazyColumn(Modifier.fillMaxSize()) {
+                itemsIndexed(songs, key = { _, song -> song.videoId }) { i, song ->
+                    ListRow(
+                        cover = { Cover(Downloads.artFor(song.videoId)?.absolutePath ?: song.artworkAt(ROW_ART_PX), 50.dp, 12.dp, Icons.Rounded.MusicNote, i) },
+                        title = song.title, sub = song.artist, selected = false,
+                        onClick = { val index = ready.indexOfFirst { it.videoId == song.videoId }; if (index >= 0) { vm.playAll(ready, index, false, "İndirilenler"); onPlay() } },
+                        trailing = { DownloadButton(song) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentList(vm: AracPlayer, onPlay: () -> Unit) {
     val records by History.records.collectAsStateWithLifecycle()
     val songs = remember(records) {
         History.recents(records, 60).filter { !Radio.isRadio(it.videoId) && !LocalMusic.isLocal(it.videoId) }.take(40)
     }
-    if (songs.isEmpty()) Hint("Henüz dinlediğin şarkı yok.") else SongList(vm, songs, "Son çalınanlar")
+    if (songs.isEmpty()) Hint("Henüz dinlediğin şarkı yok.") else SongList(vm, songs, "Son çalınanlar", onPlay)
 }
 
 @Composable
@@ -475,26 +529,30 @@ private fun PlaylistsList(onLogin: () -> Unit, onOpen: (ShelfItem) -> Unit) {
 }
 
 @Composable
-private fun CollectionView(vm: AracPlayer, item: ShelfItem, onBack: () -> Unit) {
+private fun CollectionView(vm: AracPlayer, item: ShelfItem, onPlay: () -> Unit, onBack: () -> Unit) {
     val ctx = LocalContext.current
     var col by remember(item) { mutableStateOf<YtCollection?>(null) }
     var failed by remember(item) { mutableStateOf(false) }
-    LaunchedEffect(item) {
+    val all by Downloads.entries.collectAsStateWithLifecycle()
+    val known by PlaylistDownloads.map.collectAsStateWithLifecycle()
+    val lists by DownloadedLists.lists.collectAsStateWithLifecycle()
+    val localIds = item.browseId?.let { id -> lists.firstOrNull { it.id == id }?.songIds ?: known[id] }
+    LaunchedEffect(item, localIds) {
         val id = item.browseId
         if (id == null) failed = true
-        else runCatching { MusicRepository.collection(id) }.onSuccess { col = it }.onFailure { failed = true }
+        else if (localIds == null) runCatching { MusicRepository.collection(id) }.onSuccess { col = it }.onFailure { failed = true }
     }
-    val songs = col?.songs.orEmpty()
+    val songs = if (localIds != null) localIds.mapNotNull { id -> all[id]?.takeIf { Downloads.fileFor(id) != null }?.song?.toSong() } else col?.songs.orEmpty()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Pill("‹  Geri", C.El, C.Acc) { onBack() }
-        Text(item.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+        Text(item.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
         if (songs.isNotEmpty()) {
             val saved = item.browseId?.let { PlaylistDownloads.map.collectAsStateWithLifecycle().value[it] }
-            Pill("Çal", C.Acc, Color.White) { vm.playAll(songs, 0, false, item.title) }
+            Pill("Çal", C.Focus, Color.Black) { vm.playAll(songs, 0, false, item.title); onPlay() }
             if (saved == null) {
                 Pill("İndir", C.El) {
                     songs.forEach { Downloads.enqueue(ctx, it) }
-                    item.browseId?.let { PlaylistDownloads.remember(it, songs.map { s -> s.videoId }) }
+                    item.browseId?.let { PlaylistDownloads.remember(it, songs.map { s -> s.videoId }, item.title, item.subtitle, item.thumbnailUrl) }
                 }
             } else {
                 Pill("Sil", C.El, C.Live) { item.browseId?.let { PlaylistDownloads.forget(ctx, it) } }
@@ -502,15 +560,16 @@ private fun CollectionView(vm: AracPlayer, item: ShelfItem, onBack: () -> Unit) 
         }
     }
     when {
-        col == null && failed -> Hint("Liste açılamadı.")
-        col == null -> Hint("Yükleniyor…")
+        localIds != null && songs.isEmpty() -> Hint("Henüz tamamlanan parça yok.")
+        col == null && localIds == null && failed -> Hint("Liste açılamadı.")
+        col == null && localIds == null -> Hint("Yükleniyor…")
         songs.isEmpty() -> Hint("Bu listede şarkı yok.")
-        else -> SongList(vm, songs, item.title)
+        else -> SongList(vm, songs, item.title, onPlay)
     }
 }
 
 @Composable
-private fun RecommendedList(vm: AracPlayer, onOpen: (ShelfItem) -> Unit) {
+private fun RecommendedList(vm: AracPlayer, onPlay: () -> Unit, onOpen: (ShelfItem) -> Unit) {
     var shelves by remember { mutableStateOf<List<HomeShelf>?>(null) }
     var failed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
@@ -533,7 +592,7 @@ private fun RecommendedList(vm: AracPlayer, onOpen: (ShelfItem) -> Unit) {
                     Song(videoId = it.videoId!!, title = it.title, artist = it.subtitle, thumbnailUrl = it.thumbnailUrl)
                 }
                 item(key = "h$si") {
-                    Text(shelf.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp))
+                    Text(shelf.title, color = C.Text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 2.dp))
                 }
                 itemsIndexed(shelf.items.take(8), key = { j, _ -> "i$si:$j" }) { j, entry ->
                     val song = songs.firstOrNull { it.videoId == entry.videoId }
@@ -543,7 +602,7 @@ private fun RecommendedList(vm: AracPlayer, onOpen: (ShelfItem) -> Unit) {
                         sub = entry.subtitle,
                         selected = song != null && current?.videoId == song.videoId,
                         onClick = {
-                            if (song != null) vm.playAll(songs, songs.indexOf(song), false, shelf.title)
+                            if (song != null) { vm.playAll(songs, songs.indexOf(song), false, shelf.title); onPlay() }
                             else if (entry.browseId != null) onOpen(entry)
                         },
                         trailing = { if (song != null) DownloadButton(song) },
@@ -562,6 +621,7 @@ fun SettingsPage(onLogin: () -> Unit) {
     val signedIn by AccountStore.signedIn.collectAsStateWithLifecycle()
     val account by AccountStore.account.collectAsStateWithLifecycle()
     val lib by AppSettings.library.collectAsStateWithLifecycle()
+    val playback by AppSettings.playback.collectAsStateWithLifecycle()
     val fmOk by Fm.available.collectAsStateWithLifecycle()
     val fmNote by Fm.note.collectAsStateWithLifecycle()
     val fmLog by Fm.log.collectAsStateWithLifecycle()
@@ -583,6 +643,14 @@ fun SettingsPage(onLogin: () -> Unit) {
         }
 
         Spacer(Modifier.height(6.dp))
+        Text("Ses kalitesi", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        val qualities = listOf(AudioQuality.LOW, AudioQuality.NORMAL, AudioQuality.HIGH, AudioQuality.MAX)
+        val labels = listOf("Düşük", "Normal", "Yüksek", "Maksimum")
+        Text("Wi-Fi oynatma", color = C.Text, fontSize = 14.sp)
+        Segmented(labels, qualities.indexOf(playback.wifiQuality), { i -> AppSettings.updatePlayback { it.copy(wifiQuality = qualities[i]) } })
+        Text("Mobil veri oynatma", color = C.Text, fontSize = 14.sp)
+        Segmented(labels, qualities.indexOf(playback.mobileQuality), { i -> AppSettings.updatePlayback { it.copy(mobileQuality = qualities[i]) } })
+        Text("Maksimum: erişilebilen en yüksek kaynak kalitesi. YouTube sesi kayıplıdır.", color = C.Mut, fontSize = 13.sp)
         Text("Çevrimdışı indirme", color = C.Text, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Text("İndirilen şarkılar uygulamanın içinde saklanır.", color = C.Mut, fontSize = 13.sp)
         Segmented(
@@ -591,9 +659,9 @@ fun SettingsPage(onLogin: () -> Unit) {
             { i -> AppSettings.updateLibrary { it.copy(downloadWifiOnly = i == 0) } },
         )
         Segmented(
-            listOf("Normal", "Yüksek"),
-            if (lib.downloadQuality == AudioQuality.NORMAL) 0 else 1,
-            { i -> AppSettings.updateLibrary { it.copy(downloadQuality = if (i == 0) AudioQuality.NORMAL else AudioQuality.HIGH) } },
+            labels,
+            qualities.indexOf(lib.downloadQuality),
+            { i -> AppSettings.updateLibrary { it.copy(downloadQuality = qualities[i]) } },
         )
 
         Spacer(Modifier.height(6.dp))

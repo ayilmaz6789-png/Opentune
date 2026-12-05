@@ -9,6 +9,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -66,9 +69,9 @@ object C {
     var system by mutableStateOf(true)
     val dark: Boolean get() = when (Theme.mode) { 1 -> false; 2 -> true; else -> system }
 
-    val Bg: Color get() = if (dark) Color(0xFF060D1C) else Color(0xFFF2F2F7)
-    val Card: Color get() = if (dark) Color(0xFF101C32) else Color(0xFFFFFFFF)
-    val El: Color get() = if (dark) Color(0xFF1B2D49) else Color(0xFFE5E5EA)
+    val Bg: Color get() = if (dark) Color(0xFF091321) else Color(0xFFF2F2F7)
+    val Card: Color get() = if (dark) Color(0xFF152337) else Color(0xFFFFFFFF)
+    val El: Color get() = if (dark) Color(0xFF21344D) else Color(0xFFE5E5EA)
     val Seg: Color get() = if (dark) Color(0xFF324D73) else Color(0xFFC7C7CC)
     val Mut: Color get() = if (dark) Color(0xFFA7B7D0) else Color(0xFF6C6C70)
     val Text: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000)
@@ -95,19 +98,20 @@ fun Modifier.neonSurface(
     val shape = RoundedCornerShape(radius)
     return clip(shape)
         .background(Brush.linearGradient(listOf(top, middle, bottom)))
-        .drawBehind {
-            if (wave) {
+        .drawWithCache {
+            val ribbon = if (wave) {
                 val w = size.width
                 val h = size.height
-                val ribbon = Path().apply {
+                Path().apply {
                     moveTo(0f, h * 0.83f)
                     cubicTo(w * 0.34f, h * 1.02f, w * 0.62f, h * 0.59f, w, h * 0.72f)
                     lineTo(w, h)
                     lineTo(0f, h)
                     close()
                 }
-                drawPath(ribbon, Brush.linearGradient(listOf(glow.copy(alpha = 0.07f), glow.copy(alpha = 0.40f))))
-            }
+            } else null
+            val brush = Brush.linearGradient(listOf(glow.copy(alpha = 0.03f), glow.copy(alpha = 0.22f)))
+            onDrawBehind { ribbon?.let { drawPath(it, brush) } }
         }
         .border(1.dp, Brush.linearGradient(listOf(glow.copy(alpha = 0.72f), glow.copy(alpha = 0.12f), glow.copy(alpha = 0.55f))), shape)
 }
@@ -121,7 +125,7 @@ fun Modifier.neonSurface(
 fun FitHeight(targetDp: Float, content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val base = LocalDensity.current
-        val d = Density(density = constraints.maxHeight.toFloat() / targetDp, fontScale = base.fontScale)
+        val d = Density(density = minOf(constraints.maxHeight.toFloat() / targetDp, constraints.maxWidth.toFloat() / 360f).coerceAtLeast(0.5f), fontScale = base.fontScale)
         CompositionLocalProvider(LocalDensity provides d) { content() }
     }
 }
@@ -161,18 +165,17 @@ fun Segmented(items: List<String>, selected: Int, onSelect: (Int) -> Unit, modif
 /** Pill tabs; [trailing] sits at the end of the row. */
 @Composable
 fun ChipRow(items: List<String>, selected: Int, onSelect: (Int) -> Unit, trailing: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items.forEachIndexed { i, label ->
             Box(
                 Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (i == selected) C.Acc else C.El)
+                    .background(if (i == selected) if (C.dark) Color(0xFF28618B) else Color(0xFF17659D) else C.El)
                     .clickable { onSelect(i) }
-                    .padding(horizontal = 16.dp, vertical = 11.dp),
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
             ) {
                 Text(label, color = if (i == selected) Color.White else C.Mut, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             }
         }
-        Spacer(Modifier.weight(1f))
         trailing()
     }
 }
@@ -197,8 +200,9 @@ fun ListRow(
     trailing: @Composable () -> Unit = {},
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(if (selected) C.El else Color.Transparent)
+        Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(RoundedCornerShape(12.dp))
+            .background(Brush.verticalGradient(listOf(if (selected) androidx.compose.ui.graphics.lerp(C.Card, C.Focus, 0.19f) else C.El.copy(alpha = 0.65f), C.Card)))
+            .border(1.dp, if (selected) C.Focus.copy(alpha = 0.75f) else C.El, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +210,7 @@ fun ListRow(
     ) {
         cover()
         Column(Modifier.weight(1f)) {
-            Text(title, color = if (selected) C.Acc else C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = C.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = C.Mut, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         trailing()

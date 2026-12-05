@@ -210,7 +210,7 @@ object Fm {
         save()
     }
 
-    /** Walks the band with seek-next and keeps up to 20 stations. */
+    /** Walks the entire band until seek wraps or stops responding. */
     fun scan() {
         if (util == null || scanJob?.isActive == true) return
         scanJob = scope.launch {
@@ -221,11 +221,9 @@ object Fm {
                 tune(minFreq)
                 delay(700)
                 var last = minFreq
-                var tries = 0
-                while (tries < 60 && found.size < 20) {
-                    tries++
+                while (true) {
                     val f = seekNext() ?: break
-                    if (f <= last) break
+                    if (f <= last || f > maxFreq) break
                     last = f
                     if (found.none { it.freq == f }) {
                         found += Station(f, _stations.value.firstOrNull { s -> s.freq == f }?.name.orEmpty())
