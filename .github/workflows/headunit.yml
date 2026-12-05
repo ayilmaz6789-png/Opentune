@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: headunit-${{ github.ref }}
   cancel-in-progress: true
@@ -40,3 +40,12 @@ jobs:
           name: AracMuzik-apk
           path: headunit/build/outputs/apk/release/*.apk
           retention-days: 30
+      - name: Publish APK as a release (direct download)
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls headunit/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" AracMuzik.apk
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest AracMuzik.apk --title "Arac Muzik (son surum)" --notes "Commit ${GITHUB_SHA::7} - head unit icin APK. Indir ve kur." --target "$GITHUB_SHA"
