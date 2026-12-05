@@ -1,5 +1,10 @@
 package com.aracmuzik
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
@@ -62,12 +67,15 @@ object C {
     var system by mutableStateOf(true)
     val dark: Boolean get() = when (Theme.mode) { 1 -> false; 2 -> true; else -> system }
 
-    val Bg: Color get() = if (dark) Color(0xFF000000) else Color(0xFFF2F2F7)
-    val Card: Color get() = if (dark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    val El: Color get() = if (dark) Color(0xFF2C2C2E) else Color(0xFFE5E5EA)
-    val Seg: Color get() = if (dark) Color(0xFF636366) else Color(0xFFC7C7CC)
-    val Mut: Color get() = if (dark) Color(0xFF8E8E93) else Color(0xFF6C6C70)
-    val Text: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF000000)
+    val Bg: Color get() = if (dark) Color(0xFF060B1F) else Color(0xFFF4F6FB)
+    val Card: Color get() = if (dark) Color(0x14FFFFFF) else Color(0xFFFFFFFF)
+    val El: Color get() = if (dark) Color(0x24FFFFFF) else Color(0xFFECEFF6)
+    val Seg: Color get() = if (dark) Color(0x40FFFFFF) else Color(0xFFD9DEEB)
+    val Mut: Color get() = if (dark) Color(0xFF9BA5C7) else Color(0xFF6B7391)
+    val Text: Color get() = if (dark) Color(0xFFFFFFFF) else Color(0xFF0E1330)
+    /** The selection colour: blue glow at night, red in daylight. */
+    val Sel: Color get() = if (dark) Color(0xFF3D9BFF) else Color(0xFFE01B2F)
+    val SelBg: Color get() = if (dark) Color(0x403D9BFF) else Color(0xFFFFE3E6)
 
     val Acc = Color(0xFFFA2D48)
     val Grn = Color(0xFF30D158)
@@ -131,7 +139,7 @@ fun ChipRow(items: List<String>, selected: Int, onSelect: (Int) -> Unit, trailin
         items.forEachIndexed { i, label ->
             Box(
                 Modifier.clip(RoundedCornerShape(20.dp))
-                    .background(if (i == selected) C.Acc else C.El)
+                    .background(if (i == selected) C.Sel else C.El)
                     .clickable { onSelect(i) }
                     .padding(horizontal = 16.dp, vertical = 11.dp),
             ) {
@@ -190,4 +198,32 @@ fun IconTap(icon: ImageVector, tint: Color, size: Dp = 28.dp, onClick: () -> Uni
 fun formatMs(ms: Long): String {
     val s = (ms / 1000).coerceAtLeast(0)
     return "%d:%02d".format(s / 60, s % 60)
+}
+
+/** A rounded surface: a glass panel with a glowing edge at night, a white card with a soft shadow by day. */
+fun Modifier.panel(radius: Dp = 30.dp): Modifier {
+    val shape = RoundedCornerShape(radius)
+    return if (C.dark) {
+        this.clip(shape).background(C.Card).border(1.dp, Color(0x33FFFFFF), shape)
+    } else {
+        this.shadow(8.dp, shape, ambientColor = Color(0x22000000), spotColor = Color(0x22000000)).clip(shape).background(C.Card)
+    }
+}
+
+/** The page background: soft white by day, deep navy with two glows at night. */
+@Composable
+fun AppBackground(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Box(
+        modifier.background(C.Bg).drawBehind {
+            if (C.dark) {
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF050A1C), Color(0xFF0B1236))))
+                val r1 = size.width * 0.5f
+                val c1 = Offset(size.width * 0.75f, 0f)
+                drawCircle(Brush.radialGradient(listOf(Color(0x664B3BFF), Color.Transparent), center = c1, radius = r1), radius = r1, center = c1)
+                val r2 = size.width * 0.45f
+                val c2 = Offset(0f, size.height)
+                drawCircle(Brush.radialGradient(listOf(Color(0x552A8CFF), Color.Transparent), center = c2, radius = r2), radius = r2, center = c2)
+            }
+        },
+    ) { content() }
 }

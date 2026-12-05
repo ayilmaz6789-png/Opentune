@@ -1,5 +1,17 @@
 package com.aracmuzik
 
+import kotlin.math.cos
+import kotlin.math.sin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -209,7 +221,85 @@ private fun ExpandChip(modifier: Modifier, onClick: () -> Unit) {
     ) { Icon(Icons.Rounded.Fullscreen, null, tint = Color.White, modifier = Modifier.size(30.dp)) }
 }
 
-/** The right-hand card: a big cover with the title and controls laid over its lower part. */
+/** The card behind the player: navy by day, glass with a blue glow at night. */
+@Composable
+private fun NowCard(modifier: Modifier, content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(32.dp)
+    Box(
+        modifier
+            .then(if (C.dark) Modifier else Modifier.shadow(8.dp, shape, ambientColor = Color(0x33000000), spotColor = Color(0x33000000)))
+            .clip(shape)
+            .background(
+                if (C.dark) Brush.verticalGradient(listOf(Color(0x332B6BFF), Color(0x2A7B4DFF)))
+                else Brush.verticalGradient(listOf(Color(0xFF0F3E63), Color(0xFF0A2440), Color(0xFF081B33))),
+            )
+            .then(if (C.dark) Modifier.border(1.5.dp, Color(0x663D9BFF), shape) else Modifier),
+        content = content,
+    )
+}
+
+private val RingColors = listOf(Color(0xFF2B2A9A), Color(0xFF3A2FB5), Color(0xFF5B33C2), Color(0xFF8B3BC0), Color(0xFFC13C9A), Color(0xFFE5476F))
+private val RingRadii = listOf(0.95f, 0.78f, 0.62f, 0.48f, 0.35f, 0.24f)
+
+/** The picture for radio: a rounded tile of neon rings with a glowing centre. */
+@Composable
+private fun RingArt(modifier: Modifier, glow: Color, content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        modifier.clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF2A2C8A), Color(0xFF12164F))))
+            .border(1.5.dp, Color(0x886A5BFF), shape)
+            .drawBehind {
+                val c = Offset(size.width / 2f, size.height * 1.0f)
+                val base = minOf(size.width, size.height * 1.7f)
+                for (i in RingColors.indices) {
+                    drawCircle(RingColors[i].copy(alpha = 0.85f), radius = base * RingRadii[i] * 0.62f, center = c)
+                }
+                drawCircle(
+                    Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), center = c, radius = base * 0.26f),
+                    radius = base * 0.26f, center = c,
+                )
+            },
+        contentAlignment = Alignment.Center,
+        content = content,
+    )
+}
+
+@Composable
+private fun RoundBtn(icon: ImageVector, tint: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).background(Color(0x66000000)).border(1.dp, Color(0x33FFFFFF), CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp)) }
+}
+
+@Composable
+private fun LiveBadge(text: String, color: Color) {
+    Row(
+        Modifier.clip(RoundedCornerShape(24.dp)).background(color).padding(horizontal = 22.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(Color.White))
+        Text(text, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/** A still equaliser strip along the bottom edge (night look only). */
+@Composable
+private fun EqStrip() {
+    Canvas(Modifier.fillMaxWidth().height(20.dp)) {
+        val n = 56
+        val step = size.width / n
+        for (i in 0 until n) {
+            val hh = size.height * (0.25f + 0.75f * abs(sin(i * 0.9f) * cos(i * 0.37f)))
+            val col = lerp(Color(0xFF2D8CFF), Color(0xFFB04DFF), i / (n - 1f))
+            drawRect(col.copy(alpha = 0.85f), topLeft = Offset(i * step, size.height - hh), size = Size(step * 0.45f, hh))
+        }
+    }
+}
+
+/** The right-hand card. Radio gets the ring art; a song with a cover fills the whole card. */
 @Composable
 fun NowPlayingCard(vm: AracPlayer, modifier: Modifier, onExpand: () -> Unit) {
     val fmOn by Fm.active.collectAsStateWithLifecycle()
@@ -218,22 +308,60 @@ fun NowPlayingCard(vm: AracPlayer, modifier: Modifier, onExpand: () -> Unit) {
         return
     }
     val song by vm.currentSong.collectAsStateWithLifecycle()
+    val playing by vm.isPlaying.collectAsStateWithLifecycle()
+    val favs by Radio.favourites.collectAsStateWithLifecycle()
     val s = song
-    Box(modifier.clip(RoundedCornerShape(22.dp)).background(C.Card)) {
-        BigArt(s, Modifier.fillMaxSize().clickable { onExpand() })
-        ExpandChip(Modifier.align(Alignment.TopEnd), onExpand)
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(s?.title ?: "Çalan parça yok", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                when {
-                    s == null -> "Soldan bir kaynak seç"
-                    s.isRadio() -> "Canlı radyo"
-                    else -> s.artist
-                },
-                color = OnArt, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            ProgressBlock(vm, s, true)
-            Controls(vm, s, true)
+    val live = s?.isRadio() == true
+    val station = if (live) s?.let { Radio.station(it.videoId) } else null
+    val fav = station != null && favs.any { it.uuid == station.uuid }
+    val subtitle = when {
+        s == null -> "Soldan bir kaynak seç"
+        live -> "Canlı radyo"
+        else -> s.artist
+    }
+    NowCard(modifier) {
+        if (s == null || live) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    RingArt(Modifier.fillMaxSize().clickable { onExpand() }, Color(0xFFFF4D5E)) {
+                        if (live) Cover(s?.artworkAt(300), 72.dp, 20.dp, Icons.Rounded.Radio, s?.title?.hashCode() ?: 0)
+                    }
+                    Row(Modifier.align(Alignment.TopEnd).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        RoundBtn(Icons.Rounded.Fullscreen, Color.White) { onExpand() }
+                        if (station != null) {
+                            RoundBtn(if (fav) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, if (fav) C.Acc else Color.White) {
+                                Radio.setFavourite(station, !fav)
+                            }
+                        }
+                    }
+                    if (live) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) { LiveBadge("CANLI", C.Live) }
+                }
+                Text(s?.title ?: "Çalan parça yok", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = OnArt, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Transport(
+                    left = { Spacer(Modifier.size(52.dp)) },
+                    onPrev = { vm.skipPrevious() },
+                    playing = playing,
+                    onPlay = { vm.togglePlayPause() },
+                    onNext = { vm.skipNext() },
+                    right = { Spacer(Modifier.size(52.dp)) },
+                    onArt = true,
+                )
+                if (C.dark) EqStrip()
+            }
+        } else {
+            BigArt(s, Modifier.fillMaxSize().clickable { onExpand() })
+            Row(Modifier.align(Alignment.TopEnd).padding(10.dp)) { RoundBtn(Icons.Rounded.Fullscreen, Color.White) { onExpand() } }
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6050A18))))
+                    .padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 8.dp),
+            ) {
+                Text(s.title, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = OnArt, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ProgressBlock(vm, s, true)
+                Controls(vm, s, true)
+            }
         }
     }
 }
@@ -284,14 +412,16 @@ private fun fmTitle(): String {
 private fun FmCard(modifier: Modifier, onExpand: () -> Unit) {
     val rt by Fm.rt.collectAsStateWithLifecycle()
     val scanning by Fm.scanning.collectAsStateWithLifecycle()
-    Box(modifier.clip(RoundedCornerShape(22.dp)).background(C.Orange)) {
-        Box(Modifier.fillMaxSize().padding(bottom = 130.dp), contentAlignment = Alignment.Center) { FmDial(64) }
-        ExpandChip(Modifier.align(Alignment.TopEnd), onExpand)
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Scrim).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(fmTitle(), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(if (scanning) "Kanallar taranıyor…" else rt.ifBlank { "Canlı radyo" }, color = OnArt, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LivePill("FM", C.Orange)
+    NowCard(modifier) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                RingArt(Modifier.fillMaxSize().clickable { onExpand() }, Color(0xFFFFA531)) { FmDial(46) }
+                Row(Modifier.align(Alignment.TopEnd).padding(8.dp)) { RoundBtn(Icons.Rounded.Fullscreen, Color.White) { onExpand() } }
+            }
+            Text(fmTitle(), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (scanning) "Kanallar taranıyor…" else rt.ifBlank { "Canlı radyo" }, color = OnArt, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             FmTransport(true)
+            if (C.dark) EqStrip()
         }
     }
 }

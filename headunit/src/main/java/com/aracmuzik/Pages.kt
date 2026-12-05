@@ -1,5 +1,13 @@
 package com.aracmuzik
 
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.material.icons.rounded.CellTower
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.border
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -86,16 +94,45 @@ private fun Hint(text: String) {
 
 // ---------------------------------------------------------------- Home
 
+/** The wave swooshes along the bottom of a tile. */
+private fun DrawScope.waves() {
+    val w = size.width
+    val h = size.height
+    val p1 = Path().apply {
+        moveTo(0f, h * 0.93f)
+        cubicTo(w * 0.35f, h * 0.80f, w * 0.60f, h * 0.97f, w, h * 0.70f)
+        lineTo(w, h); lineTo(0f, h); close()
+    }
+    drawPath(p1, Color.White.copy(alpha = 0.10f))
+    val p2 = Path().apply {
+        moveTo(w * 0.25f, h)
+        cubicTo(w * 0.50f, h * 0.92f, w * 0.80f, h * 0.86f, w, h * 0.64f)
+        lineTo(w, h); close()
+    }
+    drawPath(p2, Color.White.copy(alpha = 0.14f))
+}
+
 @Composable
-private fun RowScope.Tile(title: String, sub: String, icon: ImageVector, color: Color, onClick: () -> Unit) {
-    Column(
-        Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
+private fun RowScope.LuxTile(title: String, sub: String, icon: ImageVector, top: Color, bottom: Color, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(34.dp)
+    Box(
+        Modifier.weight(1f).fillMaxHeight()
+            .then(
+                if (C.dark) Modifier.shadow(14.dp, shape, ambientColor = top, spotColor = top)
+                else Modifier.shadow(6.dp, shape, ambientColor = Color(0x33000000), spotColor = bottom),
+            )
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(top, bottom)))
+            .then(if (C.dark) Modifier.border(1.5.dp, Color(0x66FFFFFF), shape) else Modifier)
+            .clickable(onClick = onClick)
+            .drawBehind { waves() },
     ) {
-        Icon(icon, null, tint = Color.White, modifier = Modifier.size(44.dp))
-        Column {
-            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
+        Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(58.dp))
+            Column {
+                Text(title, color = Color.White, fontSize = 26.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
+                Text(sub, color = Color.White.copy(alpha = 0.82f), fontSize = 14.sp, maxLines = 1)
+            }
         }
     }
 }
@@ -105,14 +142,14 @@ fun HomePage(onNav: (Page, Int?) -> Unit) {
     val favs by Radio.favourites.collectAsStateWithLifecycle()
     val fmStations by Fm.stations.collectAsStateWithLifecycle()
     val signedIn by AccountStore.signedIn.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("İnternet radyo", "${favs.size} favori", Icons.Rounded.Radio, C.Blue) { onNav(Page.Radio, 0) }
-            Tile("FM radyo", if (fmStations.isEmpty()) "Cihazın radyosu" else "${fmStations.size} kanal", Icons.Rounded.Radio, C.Orange) { onNav(Page.Radio, 1) }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LuxTile("İnternet Radyo", "${favs.size} favori", Icons.Rounded.Radio, Color(0xFF1E88F5), Color(0xFF0A3F9C)) { onNav(Page.Radio, 0) }
+            LuxTile("FM Radyo", if (fmStations.isEmpty()) "Cihazın radyosu" else "${fmStations.size} kanal", Icons.Rounded.CellTower, Color(0xFFFFA531), Color(0xFFD9640A)) { onNav(Page.Radio, 1) }
         }
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("Müzik", "USB ve dahili bellek", Icons.Rounded.MusicNote, C.Tints[0]) { onNav(Page.Music, null) }
-            Tile("YT Music", if (signedIn) "Hesap bağlı" else "Giriş yapılmadı", Icons.Rounded.LibraryMusic, C.Acc) { onNav(Page.Yt, null) }
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            LuxTile("Müzik", "USB ve dahili", Icons.Rounded.MusicNote, Color(0xFF7A55E0), Color(0xFF35208F)) { onNav(Page.Music, null) }
+            LuxTile("YT Music", if (signedIn) "Hesap bağlı" else "Giriş yapılmadı", Icons.Rounded.SmartDisplay, Color(0xFFF23A55), Color(0xFFA80E2B)) { onNav(Page.Yt, null) }
         }
     }
 }

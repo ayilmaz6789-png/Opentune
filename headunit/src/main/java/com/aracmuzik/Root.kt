@@ -1,5 +1,7 @@
 package com.aracmuzik
 
+import androidx.compose.material.icons.rounded.SmartDisplay
+import androidx.compose.foundation.border
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,28 +46,30 @@ enum class Page(val label: String, val icon: ImageVector) {
     Home("Ana sayfa", Icons.Rounded.Home),
     Radio("Radyo", Icons.Rounded.Radio),
     Music("Müzik", Icons.Rounded.MusicNote),
-    Yt("YT Music", Icons.Rounded.LibraryMusic),
+    Yt("YT Music", Icons.Rounded.SmartDisplay),
     Settings("Ayarlar", Icons.Rounded.Settings),
 }
 
 @Composable
 private fun Rail(page: Page, onSelect: (Page) -> Unit) {
     Column(
-        Modifier.width(96.dp).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.Card).padding(vertical = 6.dp),
+        Modifier.width(128.dp).fillMaxHeight().panel(32.dp).padding(8.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Page.entries.forEach { p ->
             val on = p == page
+            val shape = RoundedCornerShape(24.dp)
             Column(
-                Modifier.width(86.dp).height(62.dp).clip(RoundedCornerShape(18.dp))
-                    .background(if (on) C.Acc.copy(alpha = 0.2f) else Color.Transparent)
+                Modifier.fillMaxWidth().height(60.dp).clip(shape)
+                    .background(if (on) C.SelBg else Color.Transparent)
+                    .then(if (on && C.dark) Modifier.border(1.5.dp, C.Sel, shape) else Modifier)
                     .clickable { onSelect(p) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(p.icon, null, tint = if (on) C.Acc else C.Mut, modifier = Modifier.size(30.dp))
-                Text(p.label, color = if (on) C.Acc else C.Mut, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Icon(p.icon, null, tint = if (on) C.Sel else C.Text.copy(alpha = 0.75f), modifier = Modifier.size(32.dp))
+                Text(p.label, color = if (on) C.Sel else C.Text.copy(alpha = 0.75f), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -91,14 +95,15 @@ fun AracRoot(vm: AracPlayer) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(C.Bg).padding(12.dp)) {
+    AppBackground(Modifier.fillMaxSize()) {
+      Box(Modifier.fillMaxSize().padding(12.dp)) {
         when {
             login -> LoginScreen { login = false }
             full -> FullPlayer(vm) { full = false }
             else -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Rail(page) { page = it }
                 Column(
-                    Modifier.weight(1.1f).fillMaxHeight().clip(RoundedCornerShape(22.dp)).background(C.Card).padding(12.dp),
+                    Modifier.weight(1.2f).fillMaxHeight().panel(32.dp).padding(14.dp),
                 ) {
                     when (page) {
                         Page.Home -> HomePage { target, mode ->
@@ -111,8 +116,9 @@ fun AracRoot(vm: AracPlayer) {
                         Page.Settings -> SettingsPage { login = true }
                     }
                 }
-                NowPlayingCard(vm, Modifier.weight(0.9f).fillMaxHeight()) { full = true }
+                NowPlayingCard(vm, Modifier.weight(1.0f).fillMaxHeight()) { full = true }
             }
         }
+    }
     }
 }
